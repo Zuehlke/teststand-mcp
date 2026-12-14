@@ -12,9 +12,11 @@ diff_sequence_files(orig, dest)                          verify the CONTENT
 audit_type_consistency(dest, reference_file_path=orig)   verify the TYPE REGISTRY
 ```
 
-- The import removes the destination's leftover `MainSequence` itself when the model has none; there is no `delete_sequence` step.
+- The import handles the destination's default `MainSequence` itself: removed when the model has none, replaced when the model brings its own and the destination's one is still empty. A sequence the destination already holds with content is never touched: the import skips that sequence of the model and names it in `warnings`. There is no `delete_sequence` step.
 - The model is written to disk, not returned inline (a 30-sequence model is about 350 KB). Pass its path straight to the import. Use `inline=true` only for a single sequence.
 - The model carries the file comment and version, every type with its attach state, the FileGlobals, and per sequence its description, result recording, parameters, Locals (nested members, enum values, flags, numeric representation and format, comments) and all steps with their properties and complete module configuration.
+- Everything beyond the typed fields is in a `properties` list of path/value/type leaves on each step and sequence. A step lists its step-type properties IN FULL (a custom step type's `Config` or `Settings` container, an NI_Wait's timeout options) and its `TS.*` settings only where they differ from a fresh step of the same type. A sequence lists its `RTS`, `Requirements` and `FailureAction` settings only where they differ from a fresh sequence. Enums appear by symbolic name; an array is a count entry followed by its elements as `path[i]`. Read a custom step's dialog values from there instead of calling `get_property_tree` per step.
+- The import writes a sequence's `properties` in every mode. A step's `properties` are written by value with `modules='model'`; with the default `modules='copy'` the same properties are cloned from the source and the list is informational, so an edit to it needs `modules='model'`.
 - The import order is fixed: types, FileGlobals, ALL sequences with their interfaces, and only then the steps, so every callee's parameters exist before a caller's prototype is loaded.
 - Read `warnings[]`. It names every item that could not be applied, and a non-empty list means a partial import. Never judge success from the counts alone.
 - The outcome is also written to `<dest>.import.json`. A large import can outlive the MCP transport window; a `-32001` timeout does NOT abort it, the server finishes and saves. Read that file instead of re-running the import.
@@ -49,7 +51,7 @@ A LabVIEW step that calls a VI inside a packed library (`.lvlibp`) gets its conn
 
 Cloning a whole module subtree is right for `TS.SData`, `VIModule` and the authored config arrays. Doing it for a subtree whose node carries a NAMED TYPE registers a second, conflicting instance of that type in the destination: the file opens in the Sequence Editor with a type-conflict dialog ("... conflicts with the type already loaded") although it is functionally complete. For a typed node, write its leaf scalars by value on the existing node instead of swapping the object.
 
-- `copy_step_module` and the import already do this. A shorter `copiedPaths` than you expect is that policy working.
+- `copy_step_module` and the import already do this. `copy_step_module` copies a step type's own configuration (a custom type's `Config` container, `TS.*` settings beyond the basic ones) only with `include_step_config=true`. A shorter `copiedPaths` than you expect is that policy working.
 - The trap is still live for `set_property_node value_type='named_type'`, which instantiates a type deliberately. Use it only when the node does NOT exist yet.
 - The diff reports `identical: true` for a file that raises the dialog. `audit_type_consistency` is the check that sees it (next section).
 

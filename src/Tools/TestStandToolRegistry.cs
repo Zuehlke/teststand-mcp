@@ -1919,7 +1919,14 @@ public class TestStandToolRegistry
             "PropFlags, numeric representation/format, comments) and all steps in order with their " +
             "properties and complete module configuration (Python class/instance/operation/interpreter/" +
             "arguments, LabVIEW VI path, SequenceCall target + stored path + argument bindings, NI_Wait " +
-            "time). Written to disk — NOT returned inline — so a large model costs no tokens; the " +
+            "time). Everything a step or sequence holds beyond those typed fields is in its 'properties' " +
+            "list (path/value/type leaves, enums by symbolic name, arrays as a count entry before their " +
+            "elements): a custom step type's own config container (e.g. Config/Settings) and other " +
+            "step-type properties (NI_Wait timeout options, limits) IN FULL, the TS.* settings (post-action " +
+            "targets, custom loop expressions, mutex, switching, requirements, result hints) only where " +
+            "they differ from a fresh step of the same type, and a sequence's RTS/entry-point, " +
+            "Requirements and FailureAction settings only where they differ from a fresh sequence. " +
+            "Written to disk — NOT returned inline — so a large model costs no tokens; the " +
             "result is a summary plus the path. Set inline=true only for a small file or a single " +
             "sequence (sequence_name).",
             s => s
@@ -2014,10 +2021,12 @@ public class TestStandToolRegistry
                     "file, 4 of a SequenceCall's 29 SData properties, 1 of an NI_Wait's 10 root " +
                     "properties, and NOTHING for the Automation/ActiveX adapter. 'model' configures the " +
                     "module from the model instead, so an EDITED model takes effect; expect module " +
-                    "differences against the original. Either way the step properties the model does not " +
-                    "author (TS.LoopOpt, step-type-specific root properties, result-logging hints) are " +
-                    "always cloned when the source file is available. Falls back to 'model' with a " +
-                    "warning when it is not.",
+                    "differences against the original. With 'copy' the step properties outside the typed " +
+                    "fields (a custom step type's Config/Settings, TS.LoopOpt, NI_Wait options, result " +
+                    "hints) are cloned from the source as well; with 'model' they are written BY VALUE " +
+                    "from each step's 'properties' list, so an edit there takes effect. A sequence's own " +
+                    "'properties' are written from the model in both modes. Falls back to 'model' with a " +
+                    "warning when the source file is gone.",
                     "copy", new[] { "copy", "model" })
                 .AddOptional("variables", "string",
                     "How file globals, parameters and locals are reproduced. 'copy' (DEFAULT) clones each " +
@@ -2047,8 +2056,10 @@ public class TestStandToolRegistry
                     "Delete the destination's leftover default 'MainSequence' when the model contains no " +
                     "sequence of that name (default true). create_sequence_file always creates one, so " +
                     "without this a rebuild keeps a stray empty sequence that the FileDiffer reports. " +
-                    "Never touches a MainSequence the model actually brings. Reported as " +
-                    "'defaultMainSequenceRemoved'.", true)
+                    "When the model brings its own MainSequence, the destination's one is removed BEFORE " +
+                    "the rebuild only if it is EMPTY, so the rebuilt one does not land next to it as a " +
+                    "second sequence of the same name. A sequence the destination already holds WITH content " +
+                    "is never touched: that sequence of the model is skipped and named in 'warnings'. Reported as 'defaultMainSequenceRemoved'.", true)
                 .AddOptional("file_format", "string",
                     "On-disk SERIALIZATION to rebuild in: 'binary' (compressed, the engine default), " +
                     "'xml' or 'ini'. OMIT THIS — by default the model reproduces the format of the file " +
@@ -3493,7 +3504,15 @@ public class TestStandToolRegistry
                 .AddRequired("target_sequence_name", "string", "Target sequence name")
                 .AddRequired("target_step_group", "string", "Target step group: 'Setup', 'Main', or 'Cleanup'")
                 .AddRequired("target_step_name", "string", "Target step name (selectors 'Name#N'/'@idx:N' allowed)")
-                .AddOptional("save", "boolean", "Save the target file (default true)", true),
+                .AddOptional("save", "boolean", "Save the target file (default true)", true)
+                .AddOptional("include_step_config", "boolean",
+                    "Also copy the step's OWN configuration, discovered on the source step: every " +
+                    "step-root property that belongs to the step type (a custom step type's Config/Settings " +
+                    "container, an NI_Wait's timeout options, a test's limits) and every TS.* setting " +
+                    "beyond the basic ones (post-action targets, custom loop expressions, mutex, switching, " +
+                    "requirements). Same write-as-little-as-possible policy. The basic step settings " +
+                    "(precondition, Pre/Post/Status expressions, run mode, pass/fail action, loop type, " +
+                    "result recording, load/unload options) are not copied. Default false.", false),
             CopyStepModuleAsync);
 
         // ── Sequence Analyzer (detailed) ───────────────────────────────────────
@@ -5916,7 +5935,8 @@ public class TestStandToolRegistry
             args!.Value.GetRequiredString("target_sequence_name"),
             args!.Value.GetRequiredString("target_step_group"),
             args!.Value.GetRequiredString("target_step_name"),
-            args!.Value.GetBoolOrDefault("save", true));
+            args!.Value.GetBoolOrDefault("save", true),
+            includeUnmodelledStepConfig: args!.Value.GetBoolOrDefault("include_step_config", false));
         return OkJson(result);
     }
 
