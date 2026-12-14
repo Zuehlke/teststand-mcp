@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace TestStandMCP.Tools;
 
@@ -69,5 +70,27 @@ internal static class StepCopyPolicy
         return srcScalar != null
             ? StepPropertyAction.WriteScalarValue
             : StepPropertyAction.CloneSubtree;
+    }
+
+    /// <summary>
+    /// The entries of <paramref name="actual"/> that a freshly created object (<paramref name="template"/>:
+    /// a new step of the same type, or a new sequence) does not already have with the same value. This is
+    /// what keeps the exported <c>TS.*</c> settings to the handful the author changed instead of the ~45
+    /// every step carries. An enum differs also when only its default state differs, because that is a
+    /// FileDiffer difference (<c>{val}</c> vs <c>[val]</c>).
+    /// </summary>
+    internal static List<ModulePropModel> DifferingFrom(
+        IEnumerable<ModulePropModel> actual, IEnumerable<ModulePropModel> template)
+    {
+        var fresh = new Dictionary<string, ModulePropModel>(StringComparer.Ordinal);
+        foreach (var t in template) fresh[t.Path] = t;
+        var result = new List<ModulePropModel>();
+        foreach (var a in actual)
+        {
+            if (fresh.TryGetValue(a.Path, out var t)
+                && t.Type == a.Type && t.Value == a.Value && t.IsDefault == a.IsDefault) continue;
+            result.Add(a);
+        }
+        return result;
     }
 }

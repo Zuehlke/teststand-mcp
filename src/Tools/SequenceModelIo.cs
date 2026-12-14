@@ -133,6 +133,11 @@ public class SequenceModel
     public List<VarModel> Locals { get; init; } = new();
     /// <summary>Steps, in order, across all three groups.</summary>
     public List<StepModel> Steps { get; init; } = new();
+    /// <summary>Every sequence-level setting the typed fields above do not cover (<c>RTS.*</c> entry-point
+    /// settings, <c>Requirements.Links</c>, <c>FailureAction</c>, ...), as leaf entries with dotted paths
+    /// relative to the sequence. Only values that DIFFER from a freshly created sequence are listed, so an
+    /// untouched sequence carries none. Written back by value on import.</summary>
+    public List<ModulePropModel>? Properties { get; set; }
 }
 
 /// <summary>
@@ -197,6 +202,21 @@ public class StepModel
     public string? Comment { get; set; }
     /// <summary>The step's code-module configuration, when it has one.</summary>
     public StepModuleModel? Module { get; set; }
+    /// <summary>Every step property the typed fields above do not cover, as leaf entries with dotted paths
+    /// relative to the step (e.g. <c>Config.ChannelName</c>, <c>TimeoutEnabled</c>, <c>TS.PassActTarget</c>,
+    /// <c>TS.AdditionalResultsHints[0].Name</c>). Two rules keep it readable AND compact:
+    /// <list type="bullet">
+    /// <item>The step-type-specific properties at the step ROOT (a custom step type's <c>Config</c> /
+    /// <c>Settings</c> container, an NI_Wait's timeout options, a limit test's limits) are listed IN FULL,
+    /// so a reader sees every value the step dialog holds.</item>
+    /// <item>The framework settings under <c>TS</c> are listed only where they DIFFER from a fresh step of
+    /// the same type and adapter — every step has ~45 of them and almost all sit at their defaults.</item>
+    /// </list>
+    /// The code module (<c>TS.SData</c>, <c>VIModule</c>, see <see cref="Module"/>) and the <c>Result</c>
+    /// container are not listed. Written back BY VALUE on import (<c>modules='model'</c>); with the default
+    /// <c>modules='copy'</c> the same properties are cloned from the source file and this list is
+    /// informational.</summary>
+    public List<ModulePropModel>? Properties { get; set; }
 }
 
 /// <summary>A step's code-module configuration, discriminated by <see cref="Kind"/>.</summary>
@@ -258,16 +278,25 @@ public class StepModuleModel
     public List<ModulePropModel>? Properties { get; set; }
 }
 
-/// <summary>One scalar module property: its path relative to <c>TS.SData</c>, its value as text and the
-/// value type needed to write it back.</summary>
+/// <summary>One leaf property: its path, its value as text and the value type needed to write it back.
+/// Used for a module (path relative to <c>TS.SData</c>), a step (relative to the step) and a sequence
+/// (relative to the sequence).</summary>
 public class ModulePropModel
 {
-    /// <summary>Dotted path relative to <c>TS.SData</c>, e.g. "ThreadOpt" or "Call.Member Name".</summary>
+    /// <summary>Dotted path relative to its owner, e.g. "ThreadOpt", "Config.Unit" or
+    /// "TS.AdditionalResultsHints[0].Name".</summary>
     public string Path { get; set; } = "";
-    /// <summary>Value as text.</summary>
+    /// <summary>Value as text. For an enum the symbolic name; for an array its element count.</summary>
     public string? Value { get; set; }
-    /// <summary>number / string / boolean.</summary>
+    /// <summary>number / string / boolean / enum / array. An "array" entry precedes its elements, so an
+    /// import sizes the array before it writes them.</summary>
     public string Type { get; set; } = "string";
+    /// <summary>Enum only: the numeric value.</summary>
+    public int? Ordinal { get; set; }
+    /// <summary>Enum only: true when the leaf still sits at its TYPE default (FileDiffer <c>{val}</c>).
+    /// An import leaves such a leaf alone, because writing it would mark it explicitly set (<c>[val]</c>).
+    /// </summary>
+    public bool? IsDefault { get; set; }
 }
 
 /// <summary>One module argument / parameter binding.</summary>

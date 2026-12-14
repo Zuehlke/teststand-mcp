@@ -15272,7 +15272,7 @@ public sealed class TestStandService : ITestStandService
             //    ChangeAdapter would otherwise reset the module we are about to copy.
             //    Skipped for a restricted path set: the caller is then copying authored step CONFIG only
             //    and the target's module is already configured — ChangeAdapter would reset it.
-            bool fullCopy = paths is null && !includeUnmodelledStepConfig;
+            bool fullCopy = paths is null;
             string srcAdapter = TryGetString(srcStep, "AdapterKeyName");
             string tgtAdapter = TryGetString(tgtStep, "AdapterKeyName");
             if (fullCopy && !string.IsNullOrEmpty(srcAdapter) &&
@@ -15330,7 +15330,9 @@ public sealed class TestStandService : ITestStandService
                 { warnings.Add($"Could not enumerate the source step's TS properties: {ex.Message}"); }
 
                 discovered.Add("Result.TimeoutOccurred");
-                if (paths != null) discovered.AddRange(paths);
+                // The import passes the module paths it wants; a plain copy_step_module call takes the
+                // module itself too (VIModule is already a discovered root).
+                discovered.AddRange(paths ?? new[] { "TS.SData" });
                 pathList = discovered;
             }
             else pathList = paths ?? AllStepModulePaths;
@@ -15396,7 +15398,7 @@ public sealed class TestStandService : ITestStandService
 
             // Only a full copy is expected to find a module; a restricted path set legitimately finds
             // nothing when the source step authored no result hints or dialog options.
-            if (copied.Count == 0 && fullCopy)
+            if (copied.Count == 0 && fullCopy && !includeUnmodelledStepConfig)
                 warnings.Add("No module subtree (TS.SData / VIModule) was found on the source step.");
 
             if (save)
@@ -16020,6 +16022,8 @@ public sealed class TestStandService : ITestStandService
             }
             catch (Exception ex) { _logger.LogDebug(ex, "Exporting file globals failed."); }
 
+            List<ModulePropModel>? freshSequenceLeaves = null;
+            var stepTemplates = new Dictionary<string, List<ModulePropModel>>(StringComparer.Ordinal);
             int seqCount = 0;
             try { seqCount = Convert.ToInt32((object)sf.NumSequences); }
             catch (Exception ex) { _logger.LogDebug(ex, "Reading NumSequences failed."); }
@@ -16039,6 +16043,18 @@ public sealed class TestStandService : ITestStandService
                 // "Record Results" on a sequence is the inverse DisableResults flag.
                 try { sm.DisableResults       = (bool)seq.DisableResults;       } catch { }
                 try { sm.GotoCleanupOnFailure = (bool)seq.GotoCleanupOnFailure; } catch { }
+                // Every other sequence setting (RTS, Requirements, FailureAction, ...), where it differs
+                // from a fresh sequence (issue #55).
+                try
+                {
+                    var seqLeaves = ExportChildLeaves((NiPropertyObject)(object)((NiSequence)(object)seq)
+                        .AsPropertyObject(), "", ModelledSequenceProperties);
+                    freshSequenceLeaves ??= ExportChildLeaves((NiPropertyObject)(object)_engine!
+                        .NewSequence().AsPropertyObject(), "", ModelledSequenceProperties);
+                    var diff = StepCopyPolicy.DifferingFrom(seqLeaves, freshSequenceLeaves);
+                    sm.Properties = diff.Count > 0 ? diff : null;
+                }
+                catch (Exception ex) { _logger.LogDebug(ex, "Exporting the settings of '{Seq}' failed.", name); }
 
                 try
                 {
@@ -16083,7 +16099,7 @@ public sealed class TestStandService : ITestStandService
                     catch (Exception ex) { _logger.LogDebug(ex, "GetNumSteps({Group}) failed on '{Seq}'.", g, name); }
                     for (int i = 0; i < count; i++)
                     {
-                        try { sm.Steps.Add(ExportStep(seq.GetStep(i, (NiStepGroups)g), groups[g])); }
+                        try { sm.Steps.Add(ExportStep(seq.GetStep(i, (NiStepGroups)g), groups[g], stepTemplates)); }
                         catch (Exception ex)
                         { _logger.LogDebug(ex, "Exporting step {Index} of '{Seq}' group {Group} failed.", i, name, g); }
                     }
@@ -16246,7 +16262,8 @@ public sealed class TestStandService : ITestStandService
     }
 
     // Exports one step: the curated property set plus its module configuration.
-    private StepModel ExportStep(dynamic step, string group)
+    private StepModel ExportStep(dynamic step, string group,
+        Dictionary<string, List<ModulePropModel>> stepTemplates)
     {
         var sm = new StepModel { Group = group };
         try { sm.Name     = (string)step.Name; } catch { }
@@ -16291,6 +16308,7 @@ public sealed class TestStandService : ITestStandService
         try { sm.Comment = NullIfEmpty((string)step.Description); } catch { }
 
         sm.Module = ExportStepModule(po, sm.StepType, sm.Name);
+        sm.Properties = ExportStepProperties(po, sm.StepType, sm.Adapter, stepTemplates);
         return sm;
     }
 
@@ -16348,6 +16366,143 @@ public sealed class TestStandService : ITestStandService
             }
             into.Add(entry);
         }
+    }
+
+    // Walks a property subtree into leaf entries (issue #55): scalars, enums (by the coerced read the plain
+    // getters refuse), and arrays as a count entry followed by their elements as "path[i]...". Containers
+    // only contribute their members. Unlike ExportModuleProperties this keeps arrays and enums, because a
+    // step type's own config (a custom type's Config/Settings, result hints) is made of exactly those.
+    private void ExportLeafProperties(NiPropertyObject node, string path, List<ModulePropModel> into,
+        int depth = 0)
+    {
+        if (depth > 8) return;                      // authored config is shallow; guards against cycles
+        string type = "";
+        try { type = node.GetTypeDisplayString("", 0); } catch { }
+
+        if (StepCopyPolicy.IsListLike(type))
+        {
+            int n = 0;
+            try { n = node.GetNumElements(); } catch { return; }
+            into.Add(new ModulePropModel { Path = path, Type = "array",
+                Value = n.ToString(System.Globalization.CultureInfo.InvariantCulture) });
+            for (int i = 0; i < n; i++)
+            {
+                try
+                {
+                    var e = (NiPropertyObject)(object)node.GetPropertyObjectByOffset(i, 0);
+                    ExportLeafProperties(e, $"{path}[{i}]", into, depth + 1);
+                }
+                catch (Exception ex) { _logger.LogDebug(ex, "Reading element {Index} of '{Path}' failed.", i, path); }
+            }
+            return;
+        }
+
+        int sub = 0;
+        try { sub = node.GetNumSubProperties(""); } catch { }
+        if (sub > 0)
+        {
+            for (int i = 0; i < sub; i++)
+            {
+                try
+                {
+                    string name = (string)node.GetNthSubPropertyName("", i, 0);
+                    var child = (NiPropertyObject)(object)node.GetNthSubProperty("", i, 0);
+                    ExportLeafProperties(child, path.Length == 0 ? name : path + "." + name, into, depth + 1);
+                }
+                catch (Exception ex) { _logger.LogDebug(ex, "Reading member {Index} of '{Path}' failed.", i, path); }
+            }
+            return;
+        }
+
+        // Scalar leaf, probed in the same order as ExportVarNode: plain readers first, the enum LAST
+        // (a coerced read succeeds on a plain number too and would misclassify it).
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        try { into.Add(new ModulePropModel { Path = path, Type = "number",
+                  Value = node.GetValNumber("", 0).ToString(inv) }); return; } catch { }
+        var wide = TryReadWideInteger(node);
+        if (wide != null)
+        { into.Add(new ModulePropModel { Path = path, Type = "number", Value = Convert.ToString(wide, inv) }); return; }
+        try { into.Add(new ModulePropModel { Path = path, Type = "boolean",
+                  Value = node.GetValBoolean("", 0) ? "True" : "False" }); return; } catch { }
+        try { into.Add(new ModulePropModel { Path = path, Type = "string",
+                  Value = node.GetValString("", 0) }); return; } catch { }
+        var en = TryReadEnumValue(node);
+        if (en != null)
+            into.Add(new ModulePropModel { Path = path, Type = "enum", Ordinal = (int)en.Ordinal,
+                Value = NullIfEmpty(en.SymbolicName), IsDefault = string.IsNullOrEmpty(en.SymbolicName) });
+        // Anything else (an object reference, an empty typed slot) has no value to carry.
+    }
+
+    // The children of 'root' as leaf entries, skipping the named ones.
+    private List<ModulePropModel> ExportChildLeaves(NiPropertyObject root, string prefix,
+        ISet<string> skip)
+    {
+        var list = new List<ModulePropModel>();
+        int n = 0;
+        try { n = root.GetNumSubProperties(""); } catch { return list; }
+        for (int i = 0; i < n; i++)
+        {
+            try
+            {
+                string name = (string)root.GetNthSubPropertyName("", i, 0);
+                if (skip.Contains(name)) continue;
+                ExportLeafProperties((NiPropertyObject)(object)root.GetNthSubProperty("", i, 0),
+                    prefix + name, list);
+            }
+            catch (Exception ex) { _logger.LogDebug(ex, "Reading child {Index} under '{Prefix}' failed.", i, prefix); }
+        }
+        return list;
+    }
+
+    /// <summary>Step-root children the export already carries in a typed field or the module, so the
+    /// generic <see cref="StepModel.Properties"/> list does not repeat them (two sources of truth would
+    /// make an edited model ambiguous). <c>Result</c> is run-time output, not authored config.</summary>
+    private static readonly HashSet<string> ModelledStepRootProperties = new(StringComparer.Ordinal)
+    {
+        "TS", "Result", "VIModule",
+        "ConditionExpr", "ItemExpr", "ArrayExpr", "ArrayElementExpr",
+        "InitializationExpr", "IncrementExpr", "IsDefault", "TimeExpr",
+    };
+
+    /// <summary>Sequence-root children the export carries elsewhere (variables, steps) or in a typed field
+    /// (<c>RecordResults</c> is the stored form of <see cref="SequenceModel.DisableResults"/>).</summary>
+    private static readonly HashSet<string> ModelledSequenceProperties = new(StringComparer.Ordinal)
+    {
+        "Parameters", "Locals", "Setup", "Main", "Cleanup", "RecordResults",
+    };
+
+    // Step properties outside the typed fields: the step-type config in full, TS.* only where it
+    // differs from a fresh step of the same type and adapter (cached per export call).
+    private List<ModulePropModel>? ExportStepProperties(NiPropertyObject po, string stepType,
+        string? adapter, Dictionary<string, List<ModulePropModel>> templateCache)
+    {
+        var list = ExportChildLeaves(po, "", ModelledStepRootProperties);
+        try
+        {
+            var ts = (NiPropertyObject)(object)po.GetPropertyObject("TS", 0);
+            var tsLeaves = ExportChildLeaves(ts, "TS.", ModelAuthoredTsProperties);
+            string key = (adapter ?? "") + "|" + stepType;
+            if (!templateCache.TryGetValue(key, out var fresh))
+            {
+                fresh = new List<ModulePropModel>();
+                try
+                {
+                    var t = _engine!.NewStep(adapter ?? "", stepType);
+                    var tts = (NiPropertyObject)(object)((NiStep)(object)t).AsPropertyObject()
+                        .GetPropertyObject("TS", 0);
+                    fresh = ExportChildLeaves(tts, "TS.", ModelAuthoredTsProperties);
+                }
+                catch (Exception ex)
+                {
+                    // No template: list every TS setting rather than dropping the ones that differ.
+                    _logger.LogDebug(ex, "No template step for '{Type}'; exporting all TS settings.", stepType);
+                }
+                templateCache[key] = fresh;
+            }
+            list.AddRange(StepCopyPolicy.DifferingFrom(tsLeaves, fresh));
+        }
+        catch (Exception ex) { _logger.LogDebug(ex, "Reading the TS settings of a '{Type}' step failed.", stepType); }
+        return list.Count > 0 ? list : null;
     }
 
     private StepModuleModel? ExportStepModule(NiPropertyObject po, string stepType, string stepName)
@@ -16623,9 +16778,46 @@ public sealed class TestStandService : ITestStandService
             catch (Exception ex) { outcome.Warnings.Add($"file global '{g.Name}': {ex.Message}"); }
         }
 
+        // 2b) A model WITH its own MainSequence: the destination's default one has to go BEFORE the
+        // sequences are created, because InsertSequence does not replace a same-named sequence, it adds a
+        // second one — measured: a fresh destination came out with two 'MainSequence's (the empty default
+        // and the rebuilt one) and no warning. Only an EMPTY one is removed, so importing into a file that
+        // already holds a real MainSequence never deletes content.
+        if (removeDefaultMainSequence && model.Sequences.Exists(
+                s => string.Equals(s.Name, DefaultMainSequenceName, StringComparison.OrdinalIgnoreCase)))
+        {
+            try
+            {
+                bool emptyDefault = await Task.Run(() =>
+                {
+                    var dsf = (NiSequenceFile)(object)GetOrLoadSeqFile(destFilePath);
+                    if (!dsf.SequenceNameExists(DefaultMainSequenceName)) return false;
+                    NiSequence main = dsf.GetSequenceByName(DefaultMainSequenceName);
+                    for (int g = 0; g <= 2; g++)
+                        if (main.GetNumSteps((NiStepGroups)g) > 0) return false;
+                    // A fresh sequence has no parameters and only the automatic ResultList local.
+                    return ((NiPropertyObject)main.Parameters).GetNumSubProperties("") == 0
+                        && ((NiPropertyObject)main.Locals).GetNumSubProperties("") <= 1;
+                });
+                if (emptyDefault)
+                {
+                    await DeleteSequenceAsync(destFilePath, DefaultMainSequenceName);
+                    outcome.DefaultMainSequenceRemoved = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                outcome.Warnings.Add($"The destination's default '{DefaultMainSequenceName}' could not be " +
+                    $"replaced ({ex.Message}); the file may now hold two sequences of that name.");
+            }
+        }
+
         // 3) Sequences, in model order, so the file's sequence indices match the source.
         foreach (var seq in model.Sequences)
         {
+            if (await SequenceNameExistsAsync(destFilePath, seq.Name))
+                outcome.Warnings.Add($"sequence '{seq.Name}': the destination already has a sequence of " +
+                    "that name and it is not empty, so the file now holds two. Import into a fresh file.");
             try { await InsertSequenceAsync(destFilePath, seq.Name); outcome.SequencesCreated++; }
             catch (Exception ex) { outcome.Warnings.Add($"sequence '{seq.Name}': {ex.Message}"); continue; }
 
@@ -16643,6 +16835,11 @@ public sealed class TestStandService : ITestStandService
                 }
                 catch (Exception ex) { outcome.Warnings.Add($"sequence properties '{seq.Name}': {ex.Message}"); }
             }
+            // The remaining sequence settings (RTS, Requirements, FailureAction, ...). Nothing clones a
+            // sequence's own settings, so this runs in every mode.
+            if (seq.Properties is { Count: > 0 })
+                await ApplyLeafPropertiesAsync(destFilePath, seq.Name, null, null, seq.Properties,
+                    outcome, $"sequence '{seq.Name}'");
 
             // Parameters BEFORE steps: a SequenceCall's prototype load reads the callee's parameters,
             // so the interface has to exist before any caller is configured. The clone runs at exactly
@@ -16854,6 +17051,12 @@ public sealed class TestStandService : ITestStandService
                     {
                         await ApplyStepDetailsAsync(destFilePath, mSeq, mGroup, $"@idx:{i}", mSteps[i],
                             outcome, null, StepPass.SequenceCallAndPython);
+                        // The step properties outside the typed fields (a custom type's Config/Settings,
+                        // NI_Wait options, TS.* settings). In 'copy' mode pass 6b clones them from the
+                        // source instead, which is why this runs only here.
+                        if (mSteps[i].Properties is { Count: > 0 } sp)
+                            await ApplyLeafPropertiesAsync(destFilePath, mSeq, mGroup, $"@idx:{i}", sp,
+                                outcome, $"{mSeq}/{mGroup}/{mSteps[i].Name}");
                     }
                     catch (Exception ex)
                     { outcome.Warnings.Add($"module '{mSeq}'/{mGroup}[{i}] '{mSteps[i].Name}': {ex.Message}"); }
@@ -17015,7 +17218,7 @@ public sealed class TestStandService : ITestStandService
         // a model exported from a real file usually has no sequence of that name — so an unattended
         // rebuild ends up with a stray empty sequence that the FileDiffer duly reports. Deleting it was a
         // separate call the caller had to remember; it happens here now, and only when the model really
-        // has no MainSequence of its own (otherwise the import just rebuilt it).
+        // has no MainSequence of its own (when it has one, pass 2b already made room for it).
         if (removeDefaultMainSequence)
         {
             bool modelHasMain = model.Sequences.Exists(
@@ -17348,6 +17551,94 @@ public sealed class TestStandService : ITestStandService
     // process that has not done one). So all LabVIEW work must finish BEFORE the first SequenceCall
     // load.
     private enum StepPass { PropertiesAndLabView, SequenceCallAndPython }
+
+    /// <summary>
+    /// Writes a <see cref="StepModel.Properties"/> / <see cref="SequenceModel.Properties"/> list back onto a
+    /// step (<paramref name="group"/> + <paramref name="selector"/>) or, with both null, onto the sequence
+    /// (issue #55). The policy is the one copy_step_module uses: every leaf is compared first and written BY
+    /// VALUE only when it differs, so a step-type-owned property is never replaced and no type instance is
+    /// registered twice. An array is resized to its count before its elements are written; an enum at its
+    /// type default is left alone. A path the target lacks (a property added to one step instance) is
+    /// created with InsertIfMissing. No save — the import saves once.
+    /// </summary>
+    private Task ApplyLeafPropertiesAsync(string filePath, string seqName, string? group,
+        string? selector, IReadOnlyList<ModulePropModel> props, ImportOutcome outcome, string label)
+    {
+        return Task.Run(() =>
+        {
+            var sf = (NiSequenceFile)(object)GetOrLoadSeqFile(filePath);
+            NiSequence seq = sf.GetSequenceByName(seqName);
+            NiPropertyObject po = group == null
+                ? seq.AsPropertyObject()
+                : ((NiStep)(object)ResolveStepInGroup(seq, ParseStepGroup(group), selector!)).AsPropertyObject();
+
+            foreach (var p in props)
+            {
+                try
+                {
+                    bool exists = po.Exists(p.Path, 0);
+                    switch (p.Type)
+                    {
+                        case "array":
+                        {
+                            int want = int.Parse(p.Value ?? "0", System.Globalization.CultureInfo.InvariantCulture);
+                            if (!exists)
+                            {
+                                outcome.Warnings.Add($"{label}:{p.Path}: the array does not exist on the " +
+                                    "rebuilt object and its element type is unknown, so it was not created.");
+                                break;
+                            }
+                            var arr = (NiPropertyObject)(object)po.GetPropertyObject(p.Path, 0);
+                            if (arr.GetNumElements() != want) arr.SetNumElements(want, 0);
+                            break;
+                        }
+                        case "enum":
+                        {
+                            if (p.IsDefault == true || !exists) break;
+                            string have = po.GetValString(p.Path, PropOption_CoerceToString);
+                            if (p.Value != null && have == p.Value) break;
+                            // By NAME — only that write marks the value explicitly set ([val]).
+                            if (p.Value != null)
+                                po.SetValString(p.Path, (int)NiPropOptions.PropOption_CoerceToEnum, p.Value);
+                            else if (p.Ordinal.HasValue)
+                            {
+                                po.SetValNumber(p.Path, (int)NiPropOptions.PropOption_CoerceToEnum, p.Ordinal.Value);
+                                PromoteEnumLeafToExplicit(po, p.Path);
+                            }
+                            break;
+                        }
+                        default:
+                        {
+                            string value = p.Value ?? "";
+                            string typeDisp = p.Type switch
+                            {
+                                "number" => "Number", "boolean" => "Boolean", _ => "String",
+                            };
+                            if (exists)
+                            {
+                                if (ReadScalarText(po, p.Path, typeDisp) == value) break;
+                                if (!TryWriteScalar(po, p.Path, typeDisp, value))
+                                    outcome.Warnings.Add($"{label}:{p.Path}: could not write '{value}'.");
+                                break;
+                            }
+                            const int insertIfMissing = 0x1;
+                            var inv = System.Globalization.CultureInfo.InvariantCulture;
+                            if (p.Type == "number")
+                                po.SetValNumber(p.Path, insertIfMissing,
+                                    double.Parse(value, System.Globalization.NumberStyles.Any, inv));
+                            else if (p.Type == "boolean")
+                                po.SetValBoolean(p.Path, insertIfMissing,
+                                    value.Equals("True", StringComparison.OrdinalIgnoreCase));
+                            else
+                                po.SetValString(p.Path, insertIfMissing, value);
+                            break;
+                        }
+                    }
+                }
+                catch (Exception ex) { outcome.Warnings.Add($"{label}:{p.Path}: {ex.Message}"); }
+            }
+        });
+    }
 
     private async Task ApplyStepDetailsAsync(string filePath, string seqName, string group,
         string selector, StepModel s, ImportOutcome outcome,

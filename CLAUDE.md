@@ -90,6 +90,16 @@ The rules are in `tool-contracts.md`; tests `T38`.
 - `run_substep_on_steps` holds the `NiStep` objects it collected, so duplicate step names need no re-resolution; it resolves and guards the substep once per call (substeps belong to the TYPE).
 - Not verified: a LabVIEW substep (the issue's case) and the timeout path. The call runs on a pool thread, not the engine thread; whether a LabVIEW VI with a hidden front panel needs the STA/UI thread is open.
 
+## Step and sequence `properties` in the export model (2026-12-14, issue #55)
+
+The rule is in `rebuild.md`; tests `T39`.
+- `StepModel.Properties` / `SequenceModel.Properties` reuse `ModulePropModel` (+ `Ordinal`, `IsDefault`, types `enum`/`array`). Walker: `ExportLeafProperties`; the "differs from a fresh object" filter is the pure `StepCopyPolicy.DifferingFrom`, the template is `Engine.NewStep(adapter, type)` (cached per adapter|type per export) or `Engine.NewSequence()`. Excluded: `ModelAuthoredTsProperties`, `ModelledStepRootProperties`, `ModelledSequenceProperties` (`RecordResults` is the stored `DisableResults`).
+- Measured on a fresh NI_Wait: the `TS` container has 49 children, almost all at their defaults, hence the TS diff filter; the step-root type config is listed in full for readers.
+- Import writer `ApplyLeafPropertiesAsync`: compare, then write by value; enum by name (skipped at type default); array resized before its elements; a missing path is created with `InsertIfMissing` (0x1), which creates the parent containers too (measured with an instance-only `Extra.Note`). A missing ARRAY is a warning: its element type is unknown.
+- The sequence settings were NOT reproduced before even in `copy` mode: nothing clones a sequence's own properties (mutation check: disabling the writer fails the `copy` round trip on `Requirements.Links`).
+- Found on the way: importing a model with a `MainSequence` into a fresh file left TWO `MainSequence`s and no warning (`InsertSequence` adds, it does not replace). Pass 2b now removes the destination's one first, only when empty.
+- `copy_step_module include_step_config` exposes the existing `includeUnmodelledStepConfig` discovery; without `paths` it adds `TS.SData` itself.
+
 ## TestStand interop version (2026-11-26)
 
 The rule is in `headless-and-tools.md` (Bitness).
