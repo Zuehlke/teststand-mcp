@@ -16273,6 +16273,8 @@ public sealed class TestStandService : ITestStandService
         NiPropertyObject po;
         try { po = ((NiStep)(object)step).AsPropertyObject(); }
         catch (Exception ex) { _logger.LogDebug(ex, "AsPropertyObject failed for step '{Step}'.", sm.Name); return sm; }
+        // The authored comment; step.Description would be the step type's generated text.
+        try { sm.Comment = NullIfEmpty(po.Comment); } catch { }
 
         string? Str(string path) { try { return NullIfEmpty(po.GetValString(path, 0)); } catch { return null; } }
         bool?   Bool(string path) { try { return po.GetValBoolean(path, 0); } catch { return null; } }
@@ -16305,8 +16307,6 @@ public sealed class TestStandService : ITestStandService
         sm.InitializationExpr               = Str("InitializationExpr");
         sm.IncrementExpr                    = Str("IncrementExpr");
         sm.IsDefaultCase                    = Bool("IsDefault");
-        try { sm.Comment = NullIfEmpty((string)step.Description); } catch { }
-
         sm.Module = ExportStepModule(po, sm.StepType, sm.Name);
         sm.Properties = ExportStepProperties(po, sm.StepType, sm.Adapter, stepTemplates);
         return sm;
@@ -17664,6 +17664,18 @@ public sealed class TestStandService : ITestStandService
 
         if (pass == StepPass.PropertiesAndLabView)
         {
+        // The comment is an attribute of the step object, not a subproperty, so Prop cannot reach it.
+        if (s.Comment != null)
+            await Task.Run(() =>
+            {
+                try
+                {
+                    var seq = ((NiSequenceFile)(object)GetOrLoadSeqFile(filePath)).GetSequenceByName(seqName);
+                    ((NiStep)(object)ResolveStepInGroup(seq, ParseStepGroup(group), selector))
+                        .AsPropertyObject().Comment = s.Comment;
+                }
+                catch (Exception ex) { outcome.Warnings.Add($"{seqName}/{group}/{s.Name}:Comment: {ex.Message}"); }
+            });
         await Prop(PPreCond,    s.Precondition,     "string");
         await Prop(PPreExpr,    s.PreExpression,    "string");
         await Prop(PPostExpr,   s.PostExpression,   "string");

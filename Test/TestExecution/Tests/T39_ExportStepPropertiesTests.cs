@@ -142,6 +142,7 @@ public class T39_ExportStepPropertiesTests : TestBase
             "Extra.Note", "string", value: "instance only", save: false);
         await Set("Wait1", "TimeoutEnabled", "True", "boolean");
         await Set("Wait1", "TimeoutExpr", "5", "string");
+        await Ts.SetStepCommentAsync(TempSeqFile, "MainSequence", "Main", "Meas1", "a step comment");
 
         var seqPo = sf.GetSequenceByName("MainSequence").AsPropertyObject();
         seqPo.SetValString("RTS.EPMenuHint", 0, "menu hint");

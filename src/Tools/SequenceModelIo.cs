@@ -198,7 +198,7 @@ public class StepModel
     public string? LoadOption { get; set; }
     /// <summary>Module unload option (TS.UnloadOpt).</summary>
     public string? UnloadOption { get; set; }
-    /// <summary>Step comment/description when it was authored explicitly.</summary>
+    /// <summary>The step's authored comment (what set_step_comment writes), written back on import.</summary>
     public string? Comment { get; set; }
     /// <summary>The step's code-module configuration, when it has one.</summary>
     public StepModuleModel? Module { get; set; }
