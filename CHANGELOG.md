@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.5](https://github.com/Zuehlke/teststand-mcp/compare/v1.9.4...v1.9.5) (2026-12-14)
+
+
+### Bug Fixes
+
+* export step properties issue 55 ([#56](https://github.com/Zuehlke/teststand-mcp/issues/56)) ([2aefa25](https://github.com/Zuehlke/teststand-mcp/commit/2aefa250101cfd31227135be151facbdcfb27a37))
+
 ## [1.9.4](https://github.com/Zuehlke/teststand-mcp/compare/v1.9.3...v1.9.4) (2026-11-27)
 
 
