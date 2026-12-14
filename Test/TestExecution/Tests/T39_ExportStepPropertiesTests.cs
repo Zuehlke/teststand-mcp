@@ -326,9 +326,10 @@ public class T39_ExportStepPropertiesTests : TestBase
     }
 
     [Test]
-    public async Task Import_NeverDeletesANonEmptyMainSequence_ButWarnsAboutTheClash()
+    public async Task Import_SkipsASequenceTheDestinationAlreadyHolds_AndWarns()
     {
         await Ts.CreateSequenceFileAsync(TempSeqFile, overwrite: true);
+        await Ts.InsertStepAsync(TempSeqFile, "MainSequence", "Main", "Statement", "FromModel");
         var model = await Ts.ExportSequenceFileAsync(TempSeqFile);
 
         await Ts.CreateSequenceFileAsync(_destFile, overwrite: true);
@@ -338,8 +339,10 @@ public class T39_ExportStepPropertiesTests : TestBase
         var dest = await Ts.ExportSequenceFileAsync(_destFile);
         Assert.Multiple(() =>
         {
-            Assert.That(dest.Sequences.SelectMany(s => s.Steps).Select(s => s.Name), Does.Contain("Existing"),
-                "content in the destination must never be deleted");
+            Assert.That(dest.Sequences.Select(s => s.Name), Is.EqualTo(new[] { "MainSequence" }),
+                "a clash is skipped, not imported as a second sequence");
+            Assert.That(dest.Sequences[0].Steps.Select(s => s.Name), Is.EqualTo(new[] { "Existing" }),
+                "content in the destination must be left untouched");
             Assert.That(outcome.DefaultMainSequenceRemoved, Is.False);
             Assert.That(outcome.Warnings, Has.Some.Contains("already has a sequence of that name"));
         });

@@ -97,7 +97,7 @@ The rule is in `rebuild.md`; tests `T39`.
 - Measured on a fresh NI_Wait: the `TS` container has 49 children, almost all at their defaults, hence the TS diff filter; the step-root type config is listed in full for readers.
 - Import writer `ApplyLeafPropertiesAsync`: compare, then write by value; enum by name (skipped at type default); array resized before its elements; a missing path is created with `InsertIfMissing` (0x1), which creates the parent containers too (measured with an instance-only `Extra.Note`). A missing ARRAY is a warning: its element type is unknown.
 - The sequence settings were NOT reproduced before even in `copy` mode: nothing clones a sequence's own properties (mutation check: disabling the writer fails the `copy` round trip on `Requirements.Links`).
-- Found on the way: importing a model with a `MainSequence` into a fresh file left TWO `MainSequence`s and no warning (`InsertSequence` adds, it does not replace). Pass 2b now removes the destination's one first, only when empty.
+- Found on the way: importing a model with a `MainSequence` into a fresh file left TWO `MainSequence`s and no warning (`InsertSequence` adds, it does not replace). Pass 2b now removes the destination's one first, only when empty. A same-named sequence WITH content is skipped (`skippedSequences`), because every later pass addresses a sequence by name and its steps by `@idx`: measured, the model's steps went into the existing sequence and the NI_Wait settings landed one step off.
 - `copy_step_module include_step_config` exposes the existing `includeUnmodelledStepConfig` discovery; without `paths` it adds `TS.SData` itself.
 
 ## TestStand interop version (2026-11-26)

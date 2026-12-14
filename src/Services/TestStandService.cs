@@ -16813,11 +16813,20 @@ public sealed class TestStandService : ITestStandService
         }
 
         // 3) Sequences, in model order, so the file's sequence indices match the source.
+        // A sequence the destination already holds is SKIPPED, never merged: every later pass addresses a
+        // sequence by name and its steps by group index, so a second same-named sequence would send the
+        // model's steps and their settings into the EXISTING one, shifted by its own steps (measured).
+        var skippedSequences = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var seq in model.Sequences)
         {
             if (await SequenceNameExistsAsync(destFilePath, seq.Name))
+            {
+                skippedSequences.Add(seq.Name);
                 outcome.Warnings.Add($"sequence '{seq.Name}': the destination already has a sequence of " +
-                    "that name and it is not empty, so the file now holds two. Import into a fresh file.");
+                    "that name with content; it was left untouched and this sequence was NOT imported. " +
+                    "Import into a fresh file.");
+                continue;
+            }
             try { await InsertSequenceAsync(destFilePath, seq.Name); outcome.SequencesCreated++; }
             catch (Exception ex) { outcome.Warnings.Add($"sequence '{seq.Name}': {ex.Message}"); continue; }
 
@@ -16893,6 +16902,7 @@ public sealed class TestStandService : ITestStandService
         var pendingModulePasses = new List<(string Seq, string Group, List<StepModel> Steps)>();
         foreach (var seq in model.Sequences)
         {
+            if (skippedSequences.Contains(seq.Name)) continue;
             foreach (var group in new[] { "Setup", "Main", "Cleanup" })
             {
                 var groupSteps = seq.Steps.FindAll(s =>

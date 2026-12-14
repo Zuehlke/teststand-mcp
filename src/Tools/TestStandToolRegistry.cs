@@ -2058,8 +2058,8 @@ public class TestStandToolRegistry
                     "without this a rebuild keeps a stray empty sequence that the FileDiffer reports. " +
                     "When the model brings its own MainSequence, the destination's one is removed BEFORE " +
                     "the rebuild only if it is EMPTY, so the rebuilt one does not land next to it as a " +
-                    "second sequence of the same name; a non-empty one is never deleted (the clash is " +
-                    "named in 'warnings'). Reported as 'defaultMainSequenceRemoved'.", true)
+                    "second sequence of the same name. A sequence the destination already holds WITH content " +
+                    "is never touched: that sequence of the model is skipped and named in 'warnings'. Reported as 'defaultMainSequenceRemoved'.", true)
                 .AddOptional("file_format", "string",
                     "On-disk SERIALIZATION to rebuild in: 'binary' (compressed, the engine default), " +
                     "'xml' or 'ini'. OMIT THIS — by default the model reproduces the format of the file " +
