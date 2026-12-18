@@ -140,6 +140,10 @@ public class T40_NonFiniteNumberTests : TestBase
             $"{{\"file_path\":{file},\"sequence_name\":\"MainSequence\",\"variable_name\":\"lInf\",\"value\":\"-INF\"}}");
         await CallOk("set_property_nodes",
             $"{{\"file_path\":{file},\"nodes\":[{{\"scope\":\"FileGlobals\",\"lookup_string\":\"gNan\",\"value_type\":\"number\",\"value\":\"nan\"}}]}}");
+        // A FileGlobals bulk insert used to drop 'value' silently.
+        await CallOk("insert_variables_bulk",
+            $"{{\"file_path\":{file},\"scope\":\"FileGlobals\",\"variables\":[{{\"name\":\"gInd\",\"data_type\":\"number\",\"value\":\"IND\"}}]}}");
+        Assert.That(await CallOk("get_file_globals", $"{{\"sequence_file_path\":{file}}}"), Does.Contain("\"value\":\"IND\""));
 
         void AssertValues(string parms, string locals)
         {

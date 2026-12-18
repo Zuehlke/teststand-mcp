@@ -15776,6 +15776,9 @@ public sealed class TestStandService : ITestStandService
                         break;
                     default:
                         await InsertFileGlobalAsync(filePath, v.Name, v.DataType ?? "string");
+                        // InsertFileGlobal takes no default, so the value used to be dropped silently.
+                        if (v.Value != null)
+                            await SetFileGlobalAsync(filePath, v.Name, v.Value);
                         if (v.Comment != null)
                             await SetFileGlobalCommentAsync(filePath, v.Name, v.Comment);
                         break;
