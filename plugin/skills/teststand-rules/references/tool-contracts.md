@@ -51,6 +51,8 @@ How the write tools behave, where the tool descriptions leave room for a wrong g
 - `get_property_tree` addresses a sequence or step BY NAME (`sequence_name`, `step_group`, `step_name`). The raw path form is `Data.Seq[i].Main[j]`; there is no `Sequences` node.
 - Scope a read with `lookup_string` (for example to a step's `...ViCall`). A dump of the whole `TS` node at low depth hits the node budget and is truncated.
 - Each node reports `flags`; each enum leaf reports `isDefault` and `symbolicName`.
+- A non-finite Number reads back in every tool result as the STRING of its TestStand expression constant: `"NAN"`, `"IND"`, `"INF"` or `"-INF"`. A finite number stays a JSON number. The string works as an expression as it stands.
+- Every tool that writes a number accepts the same constants as its value, case-insensitive as in a TestStand expression: `NaN` is TestStand's NAN, a value distinct from `IND`. The export model writes them the same way, so an import reproduces each exactly.
 
 ## Configuring step modules
 
