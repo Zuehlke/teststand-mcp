@@ -63,6 +63,22 @@ public class T40_NonFiniteNumberTests : TestBase
             "{\"nan\":\"NAN\",\"ind\":\"IND\",\"inf\":\"INF\",\"ninf\":\"-INF\",\"finite\":1.5}"));
     }
 
+    [TestCase("NAN", unchecked((long)0xFFFF000000000001))]
+    [TestCase("NaN", unchecked((long)0xFFFF000000000001))]   // TestStand reads NaN as its NAN, not as IND
+    [TestCase("ind", unchecked((long)0xFFF8000000000000))]
+    [TestCase("+Inf", 0x7FF0000000000000)]
+    [TestCase("-INF", unchecked((long)0xFFF0000000000000))]
+    [TestCase("Infinity", 0x7FF0000000000000)]
+    [TestCase("1.5", 0x3FF8000000000000)]
+    public void Parse_AcceptsTestStandConstants(string text, long bits)
+    {
+        Assert.That(BitConverter.DoubleToInt64Bits(NonFiniteDoubleConverter.Parse(text)), Is.EqualTo(bits));
+        // Format/Parse round-trips the exact pattern, which the export model relies on.
+        Assert.That(BitConverter.DoubleToInt64Bits(
+            NonFiniteDoubleConverter.Parse(NonFiniteDoubleConverter.Format(BitConverter.Int64BitsToDouble(bits)))),
+            Is.EqualTo(bits));
+    }
+
     // ── Engine: the constants evaluate to values the converter names back ─────────
 
     [TestCase("NAN")]
@@ -83,8 +99,8 @@ public class T40_NonFiniteNumberTests : TestBase
     {
         await Ts.CreateSequenceFileAsync(TempSeqFile, overwrite: true);
         await Ts.InsertSequenceAsync(TempSeqFile, "subSeq");
-        // double.Parse gives .NET's NaN, whose bits are exactly TestStand's IND.
-        foreach (var (name, value) in new[] { ("p_ind", "NaN"), ("p_inf", "Infinity"), ("p_ninf", "-Infinity") })
+        // .NET spellings for the infinities still parse next to the TestStand constants.
+        foreach (var (name, value) in new[] { ("p_ind", "IND"), ("p_inf", "Infinity"), ("p_ninf", "-Infinity") })
         {
             await Ts.InsertSequenceParameterAsync(TempSeqFile, "subSeq", name, "Number");
             await Ts.SetPropertyNodeAsync(TempSeqFile, "Parameters", "subSeq", name, "number", null,
@@ -105,5 +121,96 @@ public class T40_NonFiniteNumberTests : TestBase
             Assert.That(text, Does.Contain("\"INF\""));
             Assert.That(text, Does.Contain("\"-INF\""));
         }
+    }
+
+    // ── Write tools take the constants, and export/import carries them ─────────────
+
+    [Test]
+    public async Task WriteTools_AcceptConstants_AndExportImportKeepsThem()
+    {
+        await Ts.CreateSequenceFileAsync(TempSeqFile, overwrite: true);
+        var file = J(TempSeqFile);
+        await CallOk("insert_variables_bulk",
+            $"{{\"file_path\":{file},\"scope\":\"Parameters\",\"sequence_name\":\"MainSequence\",\"variables\":[" +
+            "{\"name\":\"pNan\",\"data_type\":\"number\",\"value\":\"NAN\"}," +
+            "{\"name\":\"pInd\",\"data_type\":\"number\",\"value\":\"IND\"}]}");
+        await CallOk("insert_local_variable",
+            $"{{\"file_path\":{file},\"sequence_name\":\"MainSequence\",\"variable_name\":\"lInf\",\"data_type\":\"number\"}}");
+        await CallOk("set_local_variable",
+            $"{{\"file_path\":{file},\"sequence_name\":\"MainSequence\",\"variable_name\":\"lInf\",\"value\":\"-INF\"}}");
+        await CallOk("set_property_nodes",
+            $"{{\"file_path\":{file},\"nodes\":[{{\"scope\":\"FileGlobals\",\"lookup_string\":\"gNan\",\"value_type\":\"number\",\"value\":\"nan\"}}]}}");
+
+        void AssertValues(string parms, string locals)
+        {
+            Assert.That(parms,  Does.Contain("\"name\":\"pNan\"").And.Contain("\"defaultValue\":\"NAN\""));
+            Assert.That(parms,  Does.Contain("\"defaultValue\":\"IND\""));
+            Assert.That(locals, Does.Contain("\"value\":\"-INF\""));
+        }
+        var seqArgs = $"{{\"file_path\":{file},\"sequence_name\":\"MainSequence\"}}";
+        AssertValues(await CallOk("get_sequence_parameters", seqArgs), await CallOk("get_local_variables", seqArgs));
+        Assert.That(await CallOk("get_file_globals", $"{{\"sequence_file_path\":{file}}}"), Does.Contain("\"value\":\"NAN\""));
+
+        // variables='model' writes the values from the model text instead of cloning them.
+        var dest = TempSeqFile.Replace(".seq", "_dest.seq");
+        try
+        {
+            await CallOk("export_sequence_file", $"{{\"file_path\":{file}}}");
+            await CallOk("create_sequence_file", $"{{\"file_path\":{J(dest)},\"overwrite\":true}}");
+            await CallOk("import_sequence_file",
+                $"{{\"model_path\":{J(TempSeqFile + ".model.json")},\"dest_file_path\":{J(dest)},\"variables\":\"model\"}}");
+            var destArgs = $"{{\"file_path\":{J(dest)},\"sequence_name\":\"MainSequence\"}}";
+            AssertValues(await CallOk("get_sequence_parameters", destArgs), await CallOk("get_local_variables", destArgs));
+        }
+        finally
+        {
+            try { await Ts.CloseSequenceFileAsync(dest); } catch { }
+            foreach (var f in new[] { dest, TempSeqFile + ".model.json", dest + ".import.json" })
+                try { System.IO.File.Delete(f); } catch { }
+        }
+    }
+
+    // ── Results: nested subsequence results, loops, non-finite measurements ─────────
+
+    [Test]
+    public async Task ExecutionResults_ReachSubsequenceSteps_WithEveryLoopIteration()
+    {
+        await Ts.CreateSequenceFileAsync(TempSeqFile, overwrite: true);
+        var file = J(TempSeqFile);
+        await Ts.InsertSequenceAsync(TempSeqFile, "Sub");
+        await Ts.InsertLocalVariableAsync(TempSeqFile, "Sub", "i", "Number", null);
+        await CallOk("insert_steps_bulk",
+            $"{{\"sequence_file_path\":{file},\"sequence_name\":\"Sub\",\"step_group\":\"Main\",\"steps\":[" +
+            "{\"step_name\":\"Loop\",\"step_type\":\"NI_Flow_For\",\"init_expr\":\"Locals.i = 0\",\"expression\":\"Locals.i < 3\",\"increment_expr\":\"Locals.i += 1\"}," +
+            "{\"step_name\":\"Measure\",\"step_type\":\"NumericLimitTest\"}," +
+            "{\"step_name\":\"EndLoop\",\"step_type\":\"NI_Flow_End\"}," +
+            "{\"step_name\":\"LogNan\",\"step_type\":\"NumericLimitTest\"}]}");
+        await Ts.SetStepMeasurementAsync(TempSeqFile, "Sub", "Main", "Measure", "Locals.i");
+        await Ts.SetNumericLimitsAsync(TempSeqFile, "Sub", "Main", "Measure", 0, 10, "", "GELE");
+        await Ts.SetStepMeasurementAsync(TempSeqFile, "Sub", "Main", "LogNan", "NAN");
+        await CallOk("set_step_property",
+            $"{{\"sequence_file_path\":{file},\"sequence_name\":\"Sub\",\"step_group\":\"Main\",\"step_name\":\"LogNan\",\"property_path\":\"Comp\",\"value\":\"LOG\",\"value_type\":\"string\"}}");
+        await CallOk("insert_steps_bulk",
+            $"{{\"sequence_file_path\":{file},\"sequence_name\":\"MainSequence\",\"step_group\":\"Main\",\"steps\":[" +
+            "{\"step_name\":\"CallSub\",\"step_type\":\"SequenceCall\",\"target_sequence_name\":\"Sub\"}]}");
+
+        var run = await Ts.RunSequenceAsync(TempSeqFile, "SinglePass", null, 60);
+        var exec = J(run.ExecutionId);
+
+        // Model callback -> MainSequence -> CallSub -> Sub: three levels below the process model.
+        var all = await CallOk("get_execution_results", $"{{\"execution_id\":{exec}}}");
+        Assert.That(all, Does.Contain("\"step_name\":\"LogNan\"").And.Contain("\"numeric_value\":\"NAN\""));
+        Assert.That(all, Does.Contain("\"sequence_name\":\"Sub\""));
+
+        var measure = JsonDocument.Parse(await CallOk("get_step_result",
+            $"{{\"execution_id\":{exec},\"sequence_name\":\"Sub\",\"step_name\":\"Measure\"}}")).RootElement;
+        Assert.That(measure.GetProperty("status").GetString(), Is.EqualTo("Passed"));
+        Assert.That(measure.GetProperty("occurrence_count").GetInt32(), Is.EqualTo(3));
+        Assert.That(measure.GetProperty("occurrences")[2].GetProperty("numeric_value").GetDouble(), Is.EqualTo(2));
+
+        // The sequence name filters: the step does not exist in MainSequence.
+        var wrong = await CallOk("get_step_result",
+            $"{{\"execution_id\":{exec},\"sequence_name\":\"MainSequence\",\"step_name\":\"Measure\"}}");
+        Assert.That(wrong, Does.Contain("not found"));
     }
 }

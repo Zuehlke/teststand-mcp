@@ -3052,7 +3052,10 @@ public class TestStandToolRegistry
         // ── Execution Results ──────────────────────────────────────────────────
 
         Register("get_step_result",
-            "Get the result of a specific step from a completed or running execution.",
+            "Get the result of a specific step from a completed or running execution: status, " +
+            "numeric_value / string_value / pass_fail. Finds the step at any depth, inside subsequences " +
+            "too, in the named sequence. A step in a loop ran once per iteration: then " +
+            "occurrence_count and occurrences[] list every run. Needs a process-model run ('Single Pass').",
             s => s
                 .AddRequired("execution_id", "string", "Execution ID")
                 .AddRequired("sequence_name", "string", "Name of the sequence containing the step")
@@ -3060,7 +3063,10 @@ public class TestStandToolRegistry
             GetStepResultAsync);
 
         Register("get_execution_results",
-            "Get all step results for a completed or running execution as structured JSON.",
+            "Get all step results for a completed or running execution as structured JSON. Each entry " +
+            "carries step_name, sequence_name, step_type, status and the measurement; a SequenceCall's " +
+            "entry nests the called sequence's results in sub_results, at any depth. Needs a " +
+            "process-model run ('Single Pass'); a direct sequence run records none.",
             s => s
                 .AddRequired("execution_id", "string", "Execution ID"),
             GetExecutionResultsAsync);

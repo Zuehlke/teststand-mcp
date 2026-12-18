@@ -2635,8 +2635,7 @@ public sealed class TestStandService : ITestStandService
             {
                 var root    = ResolvePropertyRoot(lookupString, out string subPath);
                 var strVal  = value?.ToString() ?? "";
-                if (double.TryParse(strVal, System.Globalization.NumberStyles.Any,
-                        System.Globalization.CultureInfo.InvariantCulture, out double d))
+                if (NonFiniteDoubleConverter.TryParse(strVal, out double d))
                     root.SetValNumber(subPath, (object)0, d);
                 else if (strVal.Equals("true", StringComparison.OrdinalIgnoreCase))
                     root.SetValBoolean(subPath, (object)0, true);
@@ -2835,9 +2834,7 @@ public sealed class TestStandService : ITestStandService
                 case "float":
                 case "int":
                 case "integer":
-                    var numVal = double.Parse(value ?? "0",
-                        System.Globalization.NumberStyles.Any,
-                        System.Globalization.CultureInfo.InvariantCulture);
+                    var numVal = NonFiniteDoubleConverter.Parse(value ?? "0");
                     // Plain set fails on an Enumeration-typed target ("Expected type X. Found
                     // type Number"); retry coercing for-this-operation (preserves the enum type,
                     // mirrors the enum READ path which uses PropOption_CoerceToNumber).
@@ -3168,8 +3165,7 @@ public sealed class TestStandService : ITestStandService
                     bool   hex = lit.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
                     double numVal = hex
                         ? Convert.ToUInt64(lit.Substring(2), 16)
-                        : double.Parse(lit, System.Globalization.NumberStyles.Any,
-                              System.Globalization.CultureInfo.InvariantCulture);
+                        : NonFiniteDoubleConverter.Parse(lit);
                     try { container.SetValNumber(leafPath, 0, numVal); }
                     catch
                     {
@@ -3586,8 +3582,7 @@ public sealed class TestStandService : ITestStandService
                     long   => 3,
                     _      => (valStr.Equals("true",  StringComparison.OrdinalIgnoreCase) ||
                                valStr.Equals("false", StringComparison.OrdinalIgnoreCase)) ? 2
-                            : double.TryParse(valStr, System.Globalization.NumberStyles.Any,
-                                  System.Globalization.CultureInfo.InvariantCulture, out _) ? 3 : 1
+                            : NonFiniteDoubleConverter.TryParse(valStr, out _) ? 3 : 1
                 };
                 fg.NewSubProperty(variableName, (NiPropValueTypes)propType, false, "", 0);
             }
@@ -3623,9 +3618,7 @@ public sealed class TestStandService : ITestStandService
                 float  => 3,
                 int    => 3,
                 long   => 3,
-                _      => double.TryParse(value?.ToString(),
-                              System.Globalization.NumberStyles.Any,
-                              System.Globalization.CultureInfo.InvariantCulture, out _) ? 3 : 1
+                _      => NonFiniteDoubleConverter.TryParse(value?.ToString(), out _) ? 3 : 1
             };
             if (!PropertyExists(sg, variableName))
                 sg.NewSubProperty(variableName, (NiPropValueTypes)propType, false, "", 0);
@@ -4131,7 +4124,7 @@ public sealed class TestStandService : ITestStandService
                 try
                 {
                     if (propType == 3)
-                        seq.Locals.SetValNumber(variableName, 0, double.Parse(defaultValue));
+                        seq.Locals.SetValNumber(variableName, 0, NonFiniteDoubleConverter.Parse(defaultValue));
                     else if (propType == 2)
                         seq.Locals.SetValBoolean(variableName, 0, bool.Parse(defaultValue));
                     else
@@ -4227,8 +4220,7 @@ public sealed class TestStandService : ITestStandService
             var seq = sf.GetSequenceByName(sequenceName);
 
             // Auto-detect type and set accordingly
-            if (double.TryParse(value, System.Globalization.NumberStyles.Any,
-                System.Globalization.CultureInfo.InvariantCulture, out var numVal))
+            if (NonFiniteDoubleConverter.TryParse(value, out var numVal))
                 SetPropertyValue(seq.Locals, variableName, numVal);
             else if (bool.TryParse(value, out var boolVal))
                 SetPropertyValue(seq.Locals, variableName, boolVal);
@@ -4477,8 +4469,7 @@ public sealed class TestStandService : ITestStandService
                 if (existingKind == "String" || existingKind == "Enum") asString = true;
                 else if (existingKind == "Boolean") asBoolean = true;
                 else if (existingKind == "Number") asNumber = true;
-                else if (double.TryParse(value, System.Globalization.NumberStyles.Any,
-                        System.Globalization.CultureInfo.InvariantCulture, out _)) asNumber = true;
+                else if (NonFiniteDoubleConverter.TryParse(value, out _)) asNumber = true;
                 else if (value.Equals("true", StringComparison.OrdinalIgnoreCase)
                       || value.Equals("false", StringComparison.OrdinalIgnoreCase)) asBoolean = true;
                 else asString = true;
@@ -4487,8 +4478,7 @@ public sealed class TestStandService : ITestStandService
             int toEnum = (int)NiPropOptions.PropOption_CoerceToEnum;
             if (asNumber)
             {
-                var numVal = double.Parse(value, System.Globalization.NumberStyles.Any,
-                    System.Globalization.CultureInfo.InvariantCulture);
+                var numVal = NonFiniteDoubleConverter.Parse(value);
                 // A numeric ordinal targeting an enum-typed prop needs the coerce (preserves the enum
                 // type). The coerced path then gets promoted to an explicit by-name write, otherwise
                 // TestStand keeps the value type-default-flagged and the FileDiffer shows "{val}".
@@ -4707,9 +4697,7 @@ public sealed class TestStandService : ITestStandService
                     switch (vt)
                     {
                         case "number" or "double" or "float" or "int" or "integer":
-                            stepPo.SetValNumber(propertyPath, 0, double.Parse(v,
-                                System.Globalization.NumberStyles.Any,
-                                System.Globalization.CultureInfo.InvariantCulture));
+                            stepPo.SetValNumber(propertyPath, 0, NonFiniteDoubleConverter.Parse(v));
                             break;
                         case "boolean" or "bool":
                             stepPo.SetValBoolean(propertyPath, 0,
@@ -6408,8 +6396,7 @@ public sealed class TestStandService : ITestStandService
                     default:
                         po.SetValNumber("", 0, hex
                             ? Convert.ToUInt64(digits, 16)
-                            : double.Parse(digits, System.Globalization.NumberStyles.Any,
-                                System.Globalization.CultureInfo.InvariantCulture));
+                            : NonFiniteDoubleConverter.Parse(digits));
                         break;
                 }
             }
@@ -11114,9 +11101,7 @@ public sealed class TestStandService : ITestStandService
     {
         try
         {
-            if (propType == 3 && double.TryParse(value,
-                System.Globalization.NumberStyles.Any,
-                System.Globalization.CultureInfo.InvariantCulture, out var d))
+            if (propType == 3 && NonFiniteDoubleConverter.TryParse(value, out var d))
                 propBlock.SetValNumber(name, 0, d);
             else if (propType == 2 && bool.TryParse(value, out var b))
                 propBlock.SetValBoolean(name, 0, b);
@@ -12821,16 +12806,14 @@ public sealed class TestStandService : ITestStandService
             bool asString  = kind is "string";
             if (!asNumber && !asBoolean && !asString)
             {
-                if (double.TryParse(value, System.Globalization.NumberStyles.Any,
-                        System.Globalization.CultureInfo.InvariantCulture, out _)) asNumber = true;
+                if (NonFiniteDoubleConverter.TryParse(value, out _)) asNumber = true;
                 else if (value.Equals("true", StringComparison.OrdinalIgnoreCase)
                       || value.Equals("false", StringComparison.OrdinalIgnoreCase)) asBoolean = true;
                 else asString = true;
             }
 
             if (asNumber)
-                ctxPo.SetValNumber(propertyPath, 0, double.Parse(value,
-                    System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture));
+                ctxPo.SetValNumber(propertyPath, 0, NonFiniteDoubleConverter.Parse(value));
             else if (asBoolean)
                 ctxPo.SetValBoolean(propertyPath, 0,
                     value.Equals("true", StringComparison.OrdinalIgnoreCase) || value == "1");
@@ -12976,8 +12959,7 @@ public sealed class TestStandService : ITestStandService
             }
 
             // Use typed ByOffset methods directly on the array PropertyObject
-            if (double.TryParse(value, System.Globalization.NumberStyles.Any,
-                System.Globalization.CultureInfo.InvariantCulture, out double d))
+            if (NonFiniteDoubleConverter.TryParse(value, out double d))
                 prop.SetValNumberByOffset((object)index, (object)0, (object)d);
             else if (bool.TryParse(value, out bool b))
                 prop.SetValBooleanByOffset((object)index, (object)0, (object)b);
@@ -14715,8 +14697,7 @@ public sealed class TestStandService : ITestStandService
                         }
                         else
                         {
-                            if (double.TryParse(value, System.Globalization.NumberStyles.Any,
-                                System.Globalization.CultureInfo.InvariantCulture, out double d))
+                            if (NonFiniteDoubleConverter.TryParse(value, out double d))
                                 stepPo.SetValNumber(path, 0, d);
                             else if (bool.TryParse(value, out bool b))
                                 stepPo.SetValBoolean(path, 0, b);
@@ -15188,8 +15169,7 @@ public sealed class TestStandService : ITestStandService
             if (typeDisp.Contains("Boolean", StringComparison.Ordinal))
                 return po.GetValBoolean(path, 0) ? "True" : "False";
             if (typeDisp.Contains("Number", StringComparison.Ordinal))
-                return po.GetValNumber(path, 0)
-                    .ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return NonFiniteDoubleConverter.Format(po.GetValNumber(path, 0));
             return po.GetValString(path, 0);
         }
         catch
@@ -15212,9 +15192,7 @@ public sealed class TestStandService : ITestStandService
             }
             if (typeDisp.Contains("Number", StringComparison.Ordinal))
             {
-                po.SetValNumber(path, 0, double.Parse(value,
-                    System.Globalization.NumberStyles.Any,
-                    System.Globalization.CultureInfo.InvariantCulture));
+                po.SetValNumber(path, 0, NonFiniteDoubleConverter.Parse(value));
                 return true;
             }
             po.SetValString(path, 0, value);
@@ -15578,23 +15556,26 @@ public sealed class TestStandService : ITestStandService
 
             try
             {
-                dynamic rootResult  = exec.ResultObject;
-                dynamic? stepResult = FindStepResultByName(rootResult, stepName);
-
-                if (stepResult == null)
+                var root    = (NiPropertyObject)(object)exec.ResultObject;
+                var all     = CollectStepResults(root.GetPropertyObject("ResultList", 0),
+                                  root.GetValString("Sequence", 0));
+                var matches = FlattenStepResults(all)
+                    .Where(e => Equals(e["step_name"], stepName)
+                             && (string.IsNullOrEmpty(sequenceName) || Equals(e["sequence_name"], sequenceName)))
+                    .ToList();
+                if (matches.Count == 0)
                 {
-                    result["error"] = $"Step result for '{stepName}' not found.";
+                    result["error"] = $"Step result for '{stepName}' in sequence '{sequenceName}' not found.";
                     return result;
                 }
-
-                foreach (var f in new[] { "TS.StepName", "TS.SequenceName",
-                                          "TS.Result.Status", "TS.StepType" })
+                foreach (var kv in matches[0]) if (kv.Key != "sub_results") result[kv.Key] = kv.Value;
+                // A step inside a loop runs once per iteration: report every run, not just the first.
+                if (matches.Count > 1)
                 {
-                    string key = f.Replace("TS.Result.", "").Replace("TS.", "").ToLowerInvariant();
-                    try { result[key] = (string)stepResult.GetValString((object)f, (object)0); } catch (Exception ex) { _logger.LogDebug(ex, "Failed to read step result field '{Field}'.", f); }
+                    result["occurrence_count"] = matches.Count;
+                    result["occurrences"] = matches.Select(m => m.Where(kv => kv.Key != "sub_results")
+                        .ToDictionary(kv => kv.Key, kv => kv.Value)).ToList();
                 }
-                try { result["numeric_value"] = (double)stepResult.GetValNumber((object)"TS.Result.NumericValue", (object)0); } catch (Exception ex) { _logger.LogDebug(ex, "Failed to read NumericValue from step result."); }
-                try { result["string_value"]  = (string)stepResult.GetValString((object)"TS.Result.StringValue",  (object)0); } catch (Exception ex) { _logger.LogDebug(ex, "Failed to read StringValue from step result."); }
             }
             catch (Exception ex)
             {
@@ -15603,61 +15584,6 @@ public sealed class TestStandService : ITestStandService
 
             return result;
         });
-    }
-
-    private static dynamic? FindStepResultByName(dynamic resultObj, string stepName, int depth = 0)
-    {
-        if (depth > 4) return null;
-
-        // Try array access first
-        int arrayCount = 0;
-        try { arrayCount = Convert.ToInt32((object)resultObj.GetNumElements()); } catch (Exception) { /* best-effort: probe result array count — intentionally ignored */ }
-
-        if (arrayCount > 0)
-        {
-            for (int i = 0; i < arrayCount; i++)
-            {
-                try
-                {
-                    dynamic sr = resultObj.GetPropertyObjectByOffset((object)i, (object)0);
-                    string sn  = "";
-                    try { sn = (string)sr.GetValString((object)"TS.StepName", (object)0); } catch (Exception) { /* best-effort: read StepName from result element — intentionally ignored */ }
-                    if (sn == stepName) return sr;
-
-                    // Check nested ResultList
-                    try
-                    {
-                        dynamic sub = sr.GetPropertyObject((object)"ResultList", (object)0);
-                        var found = FindStepResultByName(sub, stepName, depth + 1);
-                        if (found != null) return found;
-                    }
-                    catch (Exception) { /* best-effort: traverse nested ResultList — intentionally ignored */ }
-                }
-                catch (Exception) { /* best-effort: access result element by offset — intentionally ignored */ }
-            }
-            return null;
-        }
-
-        // Fall back to named sub-properties
-        int count = 0;
-        try { count = Convert.ToInt32((object)resultObj.GetNumSubProperties((object)"")); }
-        catch { return null; }
-        for (int i = 0; i < count; i++)
-        {
-            try
-            {
-                string name = (string)resultObj.GetNthSubPropertyName((object)"", (object)i, (object)0);
-                dynamic sr  = resultObj.GetPropertyObject((object)name, (object)0);
-                string sn   = "";
-                try { sn = (string)sr.GetValString((object)"TS.StepName", (object)0); } catch (Exception) { /* best-effort: read StepName from named sub-property — intentionally ignored */ }
-                if (sn == stepName) return sr;
-
-                var nested = FindStepResultByName(sr, stepName, depth + 1);
-                if (nested != null) return nested;
-            }
-            catch (Exception) { /* best-effort: enumerate named sub-property — intentionally ignored */ }
-        }
-        return null;
     }
 
     /// <inheritdoc/>
@@ -15699,8 +15625,9 @@ public sealed class TestStandService : ITestStandService
                 }
 
                 // Step results are in "ResultList" array (only populated by UUT process model runs)
-                dynamic resultList = rootResult.GetPropertyObject((object)"ResultList", (object)0);
-                result["step_results"] = CollectStepResults(resultList, 0);
+                var root = (NiPropertyObject)(object)exec.ResultObject;
+                result["step_results"] = CollectStepResults(root.GetPropertyObject("ResultList", 0),
+                    root.GetValString("Sequence", 0));
             }
             catch
             {
@@ -15715,79 +15642,49 @@ public sealed class TestStandService : ITestStandService
         });
     }
 
-    private static List<Dictionary<string, object?>> CollectStepResults(dynamic resultObj, int depth = 0)
+    /// <summary>
+    /// Reads a ResultList, one entry per step run. Field paths measured on TestStand 2026: a result holds
+    /// <c>Status</c>, <c>Numeric</c>, <c>String</c>, <c>PassFail</c> and <c>TS.StepName</c>/<c>TS.StepType</c>;
+    /// a subsequence's results sit under <c>TS.SequenceCall.ResultList</c> and its name in
+    /// <c>TS.SequenceCall.Sequence</c> (a result has no sequence name of its own).
+    /// </summary>
+    private static List<Dictionary<string, object?>> CollectStepResults(NiPropertyObject resultList,
+        string sequenceName, int depth = 0)
     {
         var list = new List<Dictionary<string, object?>>();
-        if (depth > 4) return list;
-
-        // ── Try array access first (ResultList is a PropertyObject array) ──────
-        int arrayCount = 0;
-        try { arrayCount = Convert.ToInt32((object)resultObj.GetNumElements()); } catch (Exception) { /* best-effort: probe result list array count — intentionally ignored */ }
-
-        if (arrayCount > 0)
+        if (depth > 16) return list;   // a recursive sequence call is the only way to get this deep
+        int count = 0;
+        try { count = resultList.GetNumElements(); } catch { return list; }
+        for (int i = 0; i < count; i++)
         {
-            for (int i = 0; i < arrayCount; i++)
+            NiPropertyObject sr;
+            try { sr = resultList.GetPropertyObjectByOffset(i, 0); } catch { continue; }
+            var entry = new Dictionary<string, object?> { ["index"] = i, ["sequence_name"] = sequenceName };
+            try { entry["step_name"] = sr.GetValString("TS.StepName", 0); } catch { }
+            try { entry["step_type"] = sr.GetValString("TS.StepType", 0); } catch { }
+            try { entry["status"]    = sr.GetValString("Status", 0); } catch { }
+            if (sr.Exists("Numeric", 0))  try { entry["numeric_value"] = sr.GetValNumber("Numeric", 0); } catch { }
+            if (sr.Exists("String", 0))   try { entry["string_value"]  = sr.GetValString("String", 0); } catch { }
+            if (sr.Exists("PassFail", 0)) try { entry["pass_fail"]     = sr.GetValBoolean("PassFail", 0); } catch { }
+            if (sr.Exists("TS.SequenceCall.ResultList", 0))
             {
-                try
-                {
-                    dynamic sr  = resultObj.GetPropertyObjectByOffset((object)i, (object)0);
-                    var entry   = new Dictionary<string, object?>();
-                    entry["index"] = i;
-                    ReadStepResultFields(sr, entry, depth);
-                    list.Add(entry);
-                }
-                catch (Exception) { /* best-effort: collect step result at array offset — intentionally ignored */ }
+                var nested = CollectStepResults(sr.GetPropertyObject("TS.SequenceCall.ResultList", 0),
+                    sr.GetValString("TS.SequenceCall.Sequence", 0), depth + 1);
+                if (nested.Count > 0) entry["sub_results"] = nested;
             }
-            return list;
-        }
-
-        // ── Fall back: named sub-properties ──────────────────────────────────
-        int namedCount = 0;
-        try { namedCount = Convert.ToInt32((object)resultObj.GetNumSubProperties((object)"")); }
-        catch { return list; }
-
-        for (int i = 0; i < namedCount; i++)
-        {
-            try
-            {
-                string name = (string)resultObj.GetNthSubPropertyName((object)"", (object)i, (object)0);
-                dynamic sr  = resultObj.GetPropertyObject((object)name, (object)0);
-                var entry   = new Dictionary<string, object?>();
-                entry["property_name"] = name;
-                ReadStepResultFields(sr, entry, depth);
-                list.Add(entry);
-            }
-            catch (Exception) { /* best-effort: collect step result by name — intentionally ignored */ }
+            list.Add(entry);
         }
         return list;
     }
 
-    private static void ReadStepResultFields(dynamic sr, Dictionary<string, object?> entry, int depth)
+    private static IEnumerable<Dictionary<string, object?>> FlattenStepResults(
+        IEnumerable<Dictionary<string, object?>> results)
     {
-        // Scalar string fields
-        foreach (var (path, key) in new[]
+        foreach (var r in results)
         {
-            ("TS.StepName",            "step_name"),
-            ("TS.SequenceName",        "sequence_name"),
-            ("TS.Result.Status",       "status"),
-            ("TS.StepType",            "step_type"),
-            ("TS.Result.String.String","string_value"),
-        })
-            try { entry[key] = (string)sr.GetValString((object)path, (object)0); } catch (Exception) { /* best-effort: read step result string field — intentionally ignored */ }
-
-        // Numeric measurement
-        try { entry["numeric_value"] = (double)sr.GetValNumber((object)"TS.Result.Numeric.Value", (object)0); } catch (Exception) { /* best-effort: read numeric result value — intentionally ignored */ }
-
-        // Nested ResultList (e.g. sub-sequence results)
-        if (depth < 2)
-        {
-            try
-            {
-                dynamic subList = sr.GetPropertyObject((object)"ResultList", (object)0);
-                var nested = CollectStepResults(subList, depth + 1);
-                if (nested.Count > 0) entry["sub_results"] = nested;
-            }
-            catch (Exception) { /* best-effort: read nested ResultList — intentionally ignored */ }
+            yield return r;
+            if (r.TryGetValue("sub_results", out var sub) && sub is List<Dictionary<string, object?>> l)
+                foreach (var n in FlattenStepResults(l)) yield return n;
         }
     }
 
@@ -16179,7 +16076,7 @@ public sealed class TestStandService : ITestStandService
         {
             double d = po.GetValNumber("", 0);
             vm.ValueType      = "Number";
-            vm.Value          = d.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            vm.Value          = NonFiniteDoubleConverter.Format(d);
             vm.Representation = TryReadRepresentation(po);
             vm.NumberFormat   = TryReadNumericFormat(po);
             vm.DataType       = "number";
@@ -16354,8 +16251,7 @@ public sealed class TestStandService : ITestStandService
                 entry.Type = "number";
                 try
                 {
-                    entry.Value = child.GetValNumber("", 0)
-                        .ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    entry.Value = NonFiniteDoubleConverter.Format(child.GetValNumber("", 0));
                 }
                 catch { continue; }
             }
@@ -16418,7 +16314,7 @@ public sealed class TestStandService : ITestStandService
         // (a coerced read succeeds on a plain number too and would misclassify it).
         var inv = System.Globalization.CultureInfo.InvariantCulture;
         try { into.Add(new ModulePropModel { Path = path, Type = "number",
-                  Value = node.GetValNumber("", 0).ToString(inv) }); return; } catch { }
+                  Value = NonFiniteDoubleConverter.Format(node.GetValNumber("", 0)) }); return; } catch { }
         var wide = TryReadWideInteger(node);
         if (wide != null)
         { into.Add(new ModulePropModel { Path = path, Type = "number", Value = Convert.ToString(wide, inv) }); return; }
@@ -17635,7 +17531,7 @@ public sealed class TestStandService : ITestStandService
                             var inv = System.Globalization.CultureInfo.InvariantCulture;
                             if (p.Type == "number")
                                 po.SetValNumber(p.Path, insertIfMissing,
-                                    double.Parse(value, System.Globalization.NumberStyles.Any, inv));
+                                    NonFiniteDoubleConverter.Parse(value));
                             else if (p.Type == "boolean")
                                 po.SetValBoolean(p.Path, insertIfMissing,
                                     value.Equals("True", StringComparison.OrdinalIgnoreCase));
