@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.6](https://github.com/Zuehlke/teststand-mcp/compare/v1.9.5...v1.9.6) (2026-12-18)
+
+
+### Bug Fixes
+
+* fix issue 58 nonfinite json ([#59](https://github.com/Zuehlke/teststand-mcp/issues/59)) ([19b0b6c](https://github.com/Zuehlke/teststand-mcp/commit/19b0b6c3b994ef216b6814cb83a8645916a523ad))
+
 ## [1.9.5](https://github.com/Zuehlke/teststand-mcp/compare/v1.9.4...v1.9.5) (2026-12-14)
 
 
