@@ -101,6 +101,13 @@ The rule is in `rebuild.md`; tests `T39`.
 - The step COMMENT (`StepModel.Comment`) was exported from `step.Description`, the step type's generated text, and never imported; it is now `PropertyObject.Comment` (what `set_step_comment` writes) and the import writes it in both modes. Found on the `C:\temp\Fix55_1` manual check: every rebuild differed by its step comments.
 - `copy_step_module include_step_config` exposes the existing `includeUnmodelledStepConfig` discovery; without `paths` it adds `TS.SData` itself.
 
+## Non-finite numbers in tool results (2026-12-18, issue #58)
+
+The rule is in `tool-contracts.md` (Reading the property tree); tests `T40`.
+- System.Text.Json throws on a NaN/Inf double, and it used to fail the WHOLE response (`open_sequence_file`, `get_sequence`, `get_sequence_parameters`, `get_property_tree`, ...). `NonFiniteDoubleConverter` sits on `OkJson`'s options and the resource provider's options.
+- Measured on TS 2026 by evaluating the constants: `NAN` = `0xFFFF000000000001`, `IND` = `0xFFF8000000000000`, `-NAN` = `0x7FFF000000000001`. BOTH `NAN` and `IND` carry the sign bit, so the sign-bit check the issue suggested would call every NaN "IND". Only the exact IND pattern tells them apart; .NET's `double.NaN` has that same pattern, so a NaN computed in .NET also reads as `IND`.
+- The export model is unaffected: it holds values as strings.
+
 ## TestStand interop version (2026-11-26)
 
 The rule is in `headless-and-tools.md` (Bitness).

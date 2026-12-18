@@ -6734,7 +6734,8 @@ public class TestStandToolRegistry
     {
         WriteIndented          = false,
         PropertyNamingPolicy   = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters             = { new NonFiniteDoubleConverter() }
     };
 
     private static CallToolResult OkJson(object obj) => new()

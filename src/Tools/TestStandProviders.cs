@@ -20,7 +20,8 @@ public class TestStandResourceProvider
     private static readonly JsonSerializerOptions _jsonOpts = new()
     {
         WriteIndented        = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Converters           = { new NonFiniteDoubleConverter() }
     };
 
     // The resource list is static data — build it once.
