@@ -16,6 +16,16 @@
 - Call `save_sequence_file` after every sequence change, and verify persistence by reopening the file with `open_sequence_file` and reading back.
 - New tool names and new parameters appear only in a FRESH MCP session after the server was updated; the client caches the tool catalog at session start.
 
+## Command line instead of MCP
+
+Without an MCP client, `TestStandMCP.exe --call <tool> --args <file.json>` runs the same tools. Find a tool with `--tools "<words>"` and read its arguments with `--describe-tool <tool>`; never guess them.
+
+- Each command is its own process with its own engine. Nothing unsaved survives it: no edit, no execution, no job id. Repeat `--call` to run dependent calls in one process.
+- `enable_step`, `set_property` and any call with `save:false` need a `--call save_sequence_file` in the same command, or the change is lost.
+- `async` is always off, so the call waits for the result; give the shell a long timeout. `start_execution` is refused; use `run_sequence`.
+- Exit code 0 means the tool answered, 1 it failed, 2 nothing was called. An answer can still carry `warnings`: read it.
+- Do not edit a file through the command line while an MCP server or the Sequence Editor has it open: neither sees the other's change, and the last save wins.
+
 ## Bitness
 
 - The server uses the .NET interop of the INSTALLED TestStand, not a copy of its own, so one build works with every supported TestStand version. `get_engine_paths` reports `interopVersion` and `interopPath`; the path must lie inside the TestStand installation. A path in the server's `interop-fallback` folder means no installation was found.

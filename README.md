@@ -290,6 +290,19 @@ palettes and station globals resolve from another `CommonAppData`.
 
 ---
 
+## Command Line (no MCP client)
+
+Every tool also runs from a shell, for CI jobs and scripts. The guide is
+[docs/cli-mode.md](docs/cli-mode.md).
+
+```powershell
+TestStandMCP.exe export C:\Product\Sequences --out C:\Models --state C:\Models\state.json
+TestStandMCP.exe --call get_steps --args args.json
+TestStandMCP.exe --tools "sequence diff"
+```
+
+---
+
 ## Agents
 
 Three Claude agents ship next to the executable (`.claude\agents\`) and build on the read-only
@@ -308,6 +321,7 @@ Both generators are read-only toward TestStand and can be given the output langu
 ## Useful CLI Flags
 
 ```bat
+TestStandMCP.exe --help          # All commands, including export and --call (see "Command Line")
 TestStandMCP.exe --version       # Print version and exit
 TestStandMCP.exe --list-tools    # Print all registered tool names and descriptions
 TestStandMCP.exe --setup-agents  # Junction %USERPROFILE%\.claude\agents to the agents

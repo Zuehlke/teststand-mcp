@@ -57,6 +57,19 @@ internal class Program
         if (earlyExitCode.HasValue)
             return earlyExitCode.Value;
 
+        // One command with no MCP client (docs/cli-mode.md). Before AllocConsole as well: stdin is often
+        // redirected here too, and the answers belong on the caller's stdout.
+        try
+        {
+            if (Cli.CliCommand.Parse(args) is { } command)
+                return await RunCliAsync(command, args);
+        }
+        catch (Cli.CliUsageException ex)
+        {
+            Console.Error.WriteLine($"{ex.Message} --help shows the usage.");
+            return Cli.CliRunner.NotMade;
+        }
+
         // When launched as an MCP subprocess stdin is redirected — allocate a visible
         // console window so Console.Error output (banner + command panel) is visible.
         if (Console.IsInputRedirected)
@@ -106,49 +119,7 @@ internal class Program
         if (args.Contains(SetupAgentsFlag))
             return SetupAgents();
 
-        // ── Configuration ─────────────────────────────────────────────────────
-        var config = new ConfigurationBuilder()
-            .SetBasePath(AppContext.BaseDirectory)
-            .AddJsonFile("appsettings.json", optional: true)
-            .AddEnvironmentVariables("TESTSTAND_MCP_")
-            .AddCommandLine(args)
-            .Build();
-
-        // ── Dependency Injection ──────────────────────────────────────────────
-        var services = new ServiceCollection();
-
-        // Logging: write to stderr so stdout remains clean for MCP JSON-RPC
-        services.AddLogging(b =>
-        {
-            b.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
-            b.SetMinimumLevel(ParseLogLevel(
-                config["Logging:LogLevel:Default"] ?? "Information"));
-        });
-
-        services.AddSingleton<IConfiguration>(config);
-        AddToolCatalog(services);
-        services.AddSingleton<TestStandResourceProvider>();
-        services.AddSingleton<TestStandPromptProvider>();
-        services.AddSingleton<McpServer>();
-
-        var sp = services.BuildServiceProvider();
-
-        // ── Station defaults ──────────────────────────────────────────────────
-        // Read here rather than injecting IConfiguration into the service, so TestStandService stays
-        // framework-agnostic (and constructible from the tests with nothing but a logger). The
-        // TestStand ENVIRONMENT belongs in configuration, not in a per-call parameter: it can only be
-        // chosen before the engine is created, so it is a property of the server process, and MCP
-        // hosts configure a server exactly once — through args/env in their mcp.json.
-        // The plugin's optional userConfig value arrives under its OWN key (TestStand:PluginEnvironmentPath)
-        // and only wins when it holds a real path, so an unset plugin setting never masks a machine-wide
-        // TESTSTAND_MCP_TestStand__EnvironmentPath (see EnvironmentPathSetting).
-        // Deliberately NOT reading the older TestStand:AutoConnect / TestStand:EnginePath keys: they
-        // have never been consumed, and quietly activating them now would change behaviour on any
-        // station that filled them in expecting them to work.
-        sp.GetRequiredService<ITestStandService>().ApplyStationDefaults(
-            environmentPath:       EnvironmentPathSetting.Resolve(config["TestStand:PluginEnvironmentPath"], config["TestStand:EnvironmentPath"]),
-            environmentAutoDetect: bool.TryParse(config["TestStand:EnvironmentAutoDetect"], out var autoDetect) && autoDetect,
-            connectTimeoutSeconds: int.TryParse(config["TestStand:ConnectTimeoutSeconds"], out var timeout) ? timeout : 0);
+        var sp = BuildServices(args, minimumLevel: null);
 
         // ── Run ───────────────────────────────────────────────────────────────
         var logger = sp.GetRequiredService<ILogger<Program>>();
@@ -192,6 +163,80 @@ internal class Program
             ts?.Dispose();
         }
 
+        return Terminate(exitCode);
+    }
+
+    /// <summary>Runs one command-line command and ends the process the way the server does.</summary>
+    private static async Task<int> RunCliAsync(Cli.CliCommand command, string[] args)
+    {
+        using var stdin  = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
+        using var stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
+        int exitCode;
+        // Disposing the container shuts the engine down and writes out the log lines still queued.
+        // Errors only: the server's progress log would bury the few lines this prints.
+        using (var sp = BuildServices(args, LogLevel.Error))
+        {
+            exitCode = await new Cli.CliRunner(
+                sp.GetRequiredService<TestStandToolRegistry>(), sp.GetRequiredService<ITestStandService>(),
+                stdin, stdout, Console.Error).RunAsync(command);
+        }
+        return Terminate(exitCode);
+    }
+
+    /// <summary>Configuration, services and station defaults, the same for the server and the command line.</summary>
+    private static ServiceProvider BuildServices(string[] args, LogLevel? minimumLevel)
+    {
+        // ── Configuration ─────────────────────────────────────────────────────
+        var config = new ConfigurationBuilder()
+            .SetBasePath(AppContext.BaseDirectory)
+            .AddJsonFile("appsettings.json", optional: true)
+            .AddEnvironmentVariables("TESTSTAND_MCP_")
+            .AddCommandLine(args)
+            .Build();
+
+        // ── Dependency Injection ──────────────────────────────────────────────
+        var services = new ServiceCollection();
+
+        // Logging: write to stderr so stdout remains clean for MCP JSON-RPC
+        services.AddLogging(b =>
+        {
+            b.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
+            b.SetMinimumLevel(minimumLevel ?? ParseLogLevel(
+                config["Logging:LogLevel:Default"] ?? "Information"));
+            // The command line prints a tool's error itself; the stack trace would only repeat it.
+            if (minimumLevel != null) b.AddFilter(typeof(TestStandToolRegistry).FullName, LogLevel.None);
+        });
+
+        services.AddSingleton<IConfiguration>(config);
+        AddToolCatalog(services);
+        services.AddSingleton<TestStandResourceProvider>();
+        services.AddSingleton<TestStandPromptProvider>();
+        services.AddSingleton<McpServer>();
+
+        var sp = services.BuildServiceProvider();
+
+        // ── Station defaults ──────────────────────────────────────────────────
+        // Read here rather than injecting IConfiguration into the service, so TestStandService stays
+        // framework-agnostic (and constructible from the tests with nothing but a logger). The
+        // TestStand ENVIRONMENT belongs in configuration, not in a per-call parameter: it can only be
+        // chosen before the engine is created, so it is a property of the server process, and MCP
+        // hosts configure a server exactly once — through args/env in their mcp.json.
+        // The plugin's optional userConfig value arrives under its OWN key (TestStand:PluginEnvironmentPath)
+        // and only wins when it holds a real path, so an unset plugin setting never masks a machine-wide
+        // TESTSTAND_MCP_TestStand__EnvironmentPath (see EnvironmentPathSetting).
+        // Deliberately NOT reading the older TestStand:AutoConnect / TestStand:EnginePath keys: they
+        // have never been consumed, and quietly activating them now would change behaviour on any
+        // station that filled them in expecting them to work.
+        sp.GetRequiredService<ITestStandService>().ApplyStationDefaults(
+            environmentPath:       EnvironmentPathSetting.Resolve(config["TestStand:PluginEnvironmentPath"], config["TestStand:EnvironmentPath"]),
+            environmentAutoDetect: bool.TryParse(config["TestStand:EnvironmentAutoDetect"], out var autoDetect) && autoDetect,
+            connectTimeoutSeconds: int.TryParse(config["TestStand:ConnectTimeoutSeconds"], out var timeout) ? timeout : 0);
+
+        return sp;
+    }
+
+    private static int Terminate(int exitCode)
+    {
         // Hard-terminate to skip CLR shutdown finalization. After the engine has been ShutDown,
         // the lingering TestStand / NI License-Manager (NILM) COM RCWs otherwise crash the .NET 8
         // runtime during finalization at process exit (fast-fail 0xC0000409) and can raise a
