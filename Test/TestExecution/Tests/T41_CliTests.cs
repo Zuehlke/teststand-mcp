@@ -48,6 +48,17 @@ public class T41_CliTests : TestBase
     }
 
     [Test]
+    public async Task RunSequence_ForwardSlashesInThePath_EndsAsWithBackslashes()
+    {
+        var seq = (await MakeSequenceFile("slash.seq")).Replace('\\', '/');
+
+        var run = await RunAsync("--call", "run_sequence", "--args",
+            JsonSerializer.Serialize(new { sequence_file_path = seq, sequence_name = "Single Pass", timeout_seconds = 30 }));
+
+        Assert.That(run.Output, Does.Contain("\"result\":\"Passed\""), run.Log);
+    }
+
+    [Test]
     public async Task Export_WritesWhatTheToolWrites()
     {
         var seq = await MakeSequenceFile("a.seq");

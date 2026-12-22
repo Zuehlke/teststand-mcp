@@ -43,13 +43,35 @@ public class TestStandToolRegistry
             return Error($"Unknown tool: {name}");
         try
         {
-            return await handler(arguments);
+            return await handler(WithBackslashes(arguments));
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Tool {Name} threw an exception", name);
             return Error($"Tool execution failed: {ex.Message}");
         }
+    }
+
+    private static readonly string[] SequenceFileArguments =
+    {
+        "file_path", "sequence_file_path", "file_path_1", "file_path_2", "source_file_path",
+        "dest_file_path", "target_file_path", "reference_file_path"
+    };
+
+    /// <summary>
+    /// The engine opens "C:/x/a.seq" but then takes the file's name to be "/x/a.seq", and a Single Pass
+    /// of it never ends: the process model's report plug-in hangs.
+    /// </summary>
+    internal static JsonElement? WithBackslashes(JsonElement? arguments)
+    {
+        if (arguments is not { ValueKind: JsonValueKind.Object } given) return arguments;
+        var changed = SequenceFileArguments.Where(n => given.TryGetProperty(n, out var v)
+            && v.ValueKind == JsonValueKind.String && v.GetString()!.Contains('/')).ToList();
+        if (changed.Count == 0) return arguments;
+
+        var copy = System.Text.Json.Nodes.JsonObject.Create(given)!;
+        foreach (var name in changed) copy[name] = given.GetProperty(name).GetString()!.Replace('/', '\\');
+        return JsonSerializer.SerializeToElement(copy);
     }
 
     // ── Registration ─────────────────────────────────────────────────────────

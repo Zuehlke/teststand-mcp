@@ -86,6 +86,18 @@ What this means for single calls:
 Do not change a file here while an MCP server or the Sequence Editor has it open. Neither sees the other's
 change, and the last save wins.
 
+### A complete example
+
+[cli-example.ps1](examples/cli-example.ps1) builds a small sequence file, runs it with Single Pass, exports it and
+rebuilds it from the model. It works the same with the 32-bit and the 64-bit server:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File docs\examples\cli-example.ps1 -Exe <TestStandMCP.exe> -OutDir <folder>
+```
+
+Check `result` in the answer of `run_sequence`, not only the exit code: a failed test, or a run stopped by a run-time
+error (`Paused`), is still an answer, so the exit code is 0. A run that is still open is aborted when the command ends.
+
 ## For an agent without MCP
 
 Add this to the instructions file your agent reads, with your own path:
