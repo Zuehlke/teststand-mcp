@@ -11502,11 +11502,8 @@ public sealed class TestStandService : ITestStandService
                     $"FileDiffer.exe not found at: {differExe}." +
                     (string.IsNullOrEmpty(probed) ? "" : $" Probed: {probed}"));
 
-            string reportPath = Path.Combine(Path.GetTempPath(),
-                "ts_mcp_diff_" + Path.GetFileNameWithoutExtension(filePath1) + "_vs_"
-                + Path.GetFileNameWithoutExtension(filePath2) + ".xml");
-            try { if (System.IO.File.Exists(reportPath)) System.IO.File.Delete(reportPath); }
-            catch (Exception) { /* best-effort: clear stale report */ }
+            // Unique: two servers diffing files of the same names would read or delete each other's report.
+            string reportPath = Path.Combine(Path.GetTempPath(), $"ts_mcp_diff_{Guid.NewGuid():N}.xml");
 
             var psi = new System.Diagnostics.ProcessStartInfo
             {

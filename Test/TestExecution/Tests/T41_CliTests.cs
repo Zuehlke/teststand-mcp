@@ -59,6 +59,24 @@ public class T41_CliTests : TestBase
     }
 
     [Test]
+    public async Task Diff_LeavesTheReportOfAnotherServerAlone()
+    {
+        // The report name was built from the file names, so two servers comparing files of the same names
+        // deleted each other's report: "FileDiffer.exe produced no report".
+        var first = await MakeSequenceFile("a.seq");
+        var second = Path.Combine(_dir, "in", "b.seq");
+        File.Copy(first, second);
+        var othersReport = Path.Combine(Path.GetTempPath(), "ts_mcp_diff_a_vs_b.xml");
+        File.WriteAllText(othersReport, "");
+        try
+        {
+            Assert.That((await Ts.DiffSequenceFilesAsync(first, second)).Identical, Is.True);
+            Assert.That(File.Exists(othersReport), Is.True);
+        }
+        finally { File.Delete(othersReport); }
+    }
+
+    [Test]
     public async Task Export_WritesWhatTheToolWrites()
     {
         var seq = await MakeSequenceFile("a.seq");
