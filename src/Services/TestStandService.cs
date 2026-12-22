@@ -1593,9 +1593,41 @@ public sealed class TestStandService : ITestStandService
     private static bool PathsEqual(string a, string b) =>
         string.Equals(a.TrimEnd('\\', '/'), b.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Ends this service's executions before the engine goes. ShutDown asks "Execution is Suspended" in a
+    /// modal dialog for a paused one, and nobody answers it headless. Runs on the engine thread, so it has
+    /// to pump: an aborted execution only ends while messages are dispatched.
+    /// </summary>
+    private void AbortRunningExecutions()
+    {
+        var running = _activeExecutions.Values.Where(IsRunning).ToList();
+        foreach (var exec in running)
+        {
+            try { exec.Abort(); } catch (Exception ex) { _logger.LogDebug(ex, "Failed to abort an execution before the shutdown."); }
+        }
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (running.Any(IsRunning) && DateTime.UtcNow < deadline)
+        {
+            PumpMessages();
+            MsgWaitForMultipleObjectsEx(0, null, 50, QS_ALLINPUT, 0);
+        }
+
+        static bool IsRunning(NiExecution exec)
+        {
+            try
+            {
+                exec.GetStates(out NiExecRunStates state, out NiExecTermStates _);
+                return state != NiExecRunStates.ExecRunState_Stopped;
+            }
+            catch (Exception) { return false; }
+        }
+    }
+
     /// <summary>Tears the engine down ON the engine thread (the thread that created it).</summary>
     private void ShutDownEngineCore()
     {
+        AbortRunningExecutions();
+
         // Release all loaded sequence file COM objects before shutting down the engine.
         // Abandoning RCWs causes GC finalizer crashes when the engine is already gone.
         foreach (var sf in _loadedSequenceFiles.Values)
@@ -11470,11 +11502,8 @@ public sealed class TestStandService : ITestStandService
                     $"FileDiffer.exe not found at: {differExe}." +
                     (string.IsNullOrEmpty(probed) ? "" : $" Probed: {probed}"));
 
-            string reportPath = Path.Combine(Path.GetTempPath(),
-                "ts_mcp_diff_" + Path.GetFileNameWithoutExtension(filePath1) + "_vs_"
-                + Path.GetFileNameWithoutExtension(filePath2) + ".xml");
-            try { if (System.IO.File.Exists(reportPath)) System.IO.File.Delete(reportPath); }
-            catch (Exception) { /* best-effort: clear stale report */ }
+            // Unique: two servers diffing files of the same names would read or delete each other's report.
+            string reportPath = Path.Combine(Path.GetTempPath(), $"ts_mcp_diff_{Guid.NewGuid():N}.xml");
 
             var psi = new System.Diagnostics.ProcessStartInfo
             {

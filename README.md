@@ -1,5 +1,9 @@
 # TestStand MCP Server
 
+<p align="center">
+  <img src="docs/images/teststand-mcp-as-sketch.png" alt="Pencil sketch of a smiling AI assistant robot pointing at a TestStand sequence with a check mark" width="320">
+</p>
+
 An [MCP (Model Context Protocol)](https://modelcontextprotocol.io) server that exposes NI TestStand as a set of AI-callable tools. Connect Claude directly to your TestStand engine to create, edit, and run test sequences through natural language.
 
 Developed by [Zühlke](https://www.zuehlke.com/en/industries/industrial-sector).
@@ -51,6 +55,33 @@ This MCP Server can be used with any AI tool that supports MCPs. The instruction
    > *"Connect to the TestStand engine and open my sequence file."*
 
    Claude will call `connect_engine` automatically before any other tool.
+
+---
+
+## Without an MCP server: the command line (CLI)
+
+If your client cannot run MCP servers but your agent can run shell commands, or for scripts and CI jobs,
+the same executable runs every tool directly, with the same answers:
+
+```powershell
+TestStandMCP.exe --tools "numeric limit"                     # find a tool
+TestStandMCP.exe --describe-tool get_numeric_limits          # its arguments
+TestStandMCP.exe --call get_numeric_limits --args args.json  # run it; args.json holds one JSON object
+```
+
+`export` writes the JSON models of whole folders. With `--state`, the next run skips unchanged files:
+
+```powershell
+TestStandMCP.exe export C:\Product\Sequences --out C:\Models --state C:\Models\state.json
+```
+
+**[The command-line guide](docs/cli-mode.md)** covers the options, the exit codes, several calls in one
+process and the text to give your agent. **[A complete example](docs/examples/cli-example.ps1)** builds,
+runs, exports and rebuilds a small sequence.
+
+It can do nearly everything the server can. So if MCP servers are blocked by policy, ask whether this is
+allowed too, and do not allow-list `--call`: that would also allow the tools that overwrite files and run
+sequences.
 
 ---
 
@@ -308,6 +339,7 @@ Both generators are read-only toward TestStand and can be given the output langu
 ## Useful CLI Flags
 
 ```bat
+TestStandMCP.exe --help          # All commands, including export and --call (see "command line" above)
 TestStandMCP.exe --version       # Print version and exit
 TestStandMCP.exe --list-tools    # Print all registered tool names and descriptions
 TestStandMCP.exe --setup-agents  # Junction %USERPROFILE%\.claude\agents to the agents

@@ -101,6 +101,16 @@ The rule is in `rebuild.md`; tests `T39`.
 - The step COMMENT (`StepModel.Comment`) was exported from `step.Description`, the step type's generated text, and never imported; it is now `PropertyObject.Comment` (what `set_step_comment` writes) and the import writes it in both modes. Found on the `C:\temp\Fix55_1` manual check: every rebuild differed by its step comments.
 - `copy_step_module include_step_config` exposes the existing `includeUnmodelledStepConfig` discovery; without `paths` it adds `TS.SData` itself.
 
+## Command line (2026-12-21, issue #61)
+
+The guide is `docs/cli-mode.md`, the agent rule is in `headless-and-tools.md` (Command line instead of MCP); tests `CliTests` (engine-free) and `T41`.
+- `src/Cli/CliCommand.cs` parses, `CliRunner.cs` runs, both through the server's own `TestStandToolRegistry` and the same `BuildServices` in `Program.cs`. It must stay before `AllocConsole`, and the process must end through `Terminate` like the server.
+- `ReadArguments` forces `async:false` on every tool that has the parameter: a job would die with the process.
+- `export` closes each file before the next. Measured on 32-bit TestStand 2026: three files exported after others in one run are byte-identical to the same files exported alone.
+- A `/` in a sequence file path (2026-12-22): the engine opens the file but names it `/dir/a.seq` without the drive, and a Single Pass then hangs in `Model Plugins - End`. `TestStandToolRegistry.WithBackslashes` fixes the path arguments for MCP and CLI alike.
+- `AbortRunningExecutions` runs before `Engine.ShutDown`, which otherwise opens the modal "Execution is Suspended" dialog for a paused execution. Checked by hand on both bitnesses with a run-time error; no test, because the suite has one engine.
+- `--state` keys on the model path and holds server version + commit + SHA-256 of the `.seq`, in its own file, so the model stays identical to the MCP one.
+
 ## Non-finite numbers in tool results (2026-12-18, issue #58)
 
 The rule is in `tool-contracts.md` (Reading the property tree); tests `T40`.

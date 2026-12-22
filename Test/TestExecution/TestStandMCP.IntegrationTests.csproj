@@ -41,6 +41,7 @@
     <Compile Include="..\..\src\Tools\TestStandToolRegistry.cs" Link="Shared\TestStandToolRegistry.cs" />
     <Compile Include="..\..\src\VersionInfo.cs" Link="Shared\VersionInfo.cs" />
     <Compile Include="..\..\src\InformationalCommands.cs" Link="Shared\InformationalCommands.cs" />
+    <Compile Include="..\..\src\Cli\*.cs" LinkBase="Shared\Cli" />
   </ItemGroup>
 
   <!-- ── Fixture assembly for the .NET adapter tests ───────────────────── -->
