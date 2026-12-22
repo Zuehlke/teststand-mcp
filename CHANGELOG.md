@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.7](https://github.com/Zuehlke/teststand-mcp/compare/v1.9.6...v1.9.7) (2026-12-22)
+
+
+### Bug Fixes
+
+* cli mode 61 ([#62](https://github.com/Zuehlke/teststand-mcp/issues/62)) ([003ef71](https://github.com/Zuehlke/teststand-mcp/commit/003ef71ed32d3a511093c8607346610e2b670152))
+
 ## [1.9.6](https://github.com/Zuehlke/teststand-mcp/compare/v1.9.5...v1.9.6) (2026-12-18)
 
 
