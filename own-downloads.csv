@@ -47,3 +47,11 @@ run_id,date,asset,draft,published
 50278407041,2026-12-18,teststand-mcp.manifest.sha256,1,0
 50278407041,2026-12-18,teststand-mcp.sha256,1,1
 50278407041,2026-12-18,teststand-mcp.zip,1,1
+51023294343,2026-12-22,teststand-mcp-v1.9.7.zip,1,0
+51023294343,2026-12-22,teststand-mcp-x64-v1.9.7.zip,1,0
+51023294343,2026-12-22,teststand-mcp-x64.manifest.sha256,1,0
+51023294343,2026-12-22,teststand-mcp-x64.sha256,1,1
+51023294343,2026-12-22,teststand-mcp-x64.zip,1,1
+51023294343,2026-12-22,teststand-mcp.manifest.sha256,1,0
+51023294343,2026-12-22,teststand-mcp.sha256,1,1
+51023294343,2026-12-22,teststand-mcp.zip,1,1
